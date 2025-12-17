@@ -2,7 +2,7 @@
 Contributors: wilcosky
 Tags: federation, peace, decentralized, security, cryptographic
 Requires at least: 6.0
-Tested up to: 6.8
+Tested up to: 6.9
 Requires PHP: 7.4
 Stable tag: 1.2.7
 License: GPLv2 or later
@@ -208,6 +208,9 @@ The plugin includes a comprehensive user banning system. You can ban users with 
 6. **User Banning**: Ban users with reason tracking and management
 
 == Changelog ==
+
+= 1.2.8 =
+* Compatible with WordPress 6.9
 
 = 1.2.7 =
 * **Bug Fix**: Fixed REST API federated site identity issue where peace messages showed incorrect sending site
