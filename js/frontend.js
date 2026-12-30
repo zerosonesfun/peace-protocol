@@ -85,7 +85,27 @@
     // Make refresh function globally available
     window.peaceProtocolRefreshIndieAuthToken = refreshIndieAuthTokenIfNeeded;
 
+    async function peaceProtocolStartRemoteLogin(domain) {
+        const formData = new FormData();
+        formData.append('action', 'peaceprotocol_peace_start');
+        formData.append('remote_site', domain);
+        formData.append('_wpnonce', window.peaceprotocolData && window.peaceprotocolData.authNonce ? window.peaceprotocolData.authNonce : '');
+        const ajaxurl = (typeof window.peaceprotocolData !== 'undefined' && window.peaceprotocolData.ajaxurl) ? window.peaceprotocolData.ajaxurl : (typeof window.ajaxurl !== 'undefined' ? window.ajaxurl : '/wp-admin/admin-ajax.php');
+        const response = await fetch(ajaxurl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: formData
+        });
+        const result = await response.json();
+        if (!result.success || !result.data || !result.data.redirect) {
+            alert((result && result.data) ? result.data : 'Could not start Peace Protocol login.');
+            return;
+        }
+        window.location.href = result.data.redirect;
+    }
+
     // Federated login logic
+    if (typeof window.peaceProtocolFederatedLogin !== 'function') {
     window.peaceProtocolFederatedLogin = function(options = {}) {
         // console.log('[Peace Protocol] FederatedLogin called', options);
         // console.log('[Peace Protocol] Function source:', window.peaceProtocolFederatedLogin.toString().substring(0, 100) + '...');
@@ -99,21 +119,8 @@
         function tryShowModal() {
             if (window.peaceProtocolShowFederatedModal) {
                 // console.log('[Peace Protocol] ShowFederatedModal function exists, showing modal');
-                window.peaceProtocolShowFederatedModal(function(domain) {
-                    // console.log('[Peace Protocol] Modal callback triggered with domain:', domain);
-                    // Redirect to home site with return URL and a random state
-                    const state = Math.random().toString(36).slice(2) + Date.now();
-                    const returnUrl = encodeURIComponent(window.location.href.split('#')[0]);
-                    // We'll use localStorage to remember the state
-                    localStorage.setItem('peace-federated-state', state);
-                    localStorage.setItem('peace-federated-return', window.location.href.split('#')[0]);
-                    // Redirect to /?peace_get_token=1&return_site={currentSite}&state={state}
-                    const currentSite = window.location.origin;
-                    const url = domain + '/?peace_get_token=1&return_site=' + encodeURIComponent(currentSite) + '&state=' + encodeURIComponent(state);
-                    // console.log('[Peace Protocol] About to redirect to:', url);
-                    
-                    // Direct redirect
-                    window.location.href = url;
+                    window.peaceProtocolShowFederatedModal(function(domain) {
+                    peaceProtocolStartRemoteLogin(domain);
                 });
             } else {
                 // console.log('[Peace Protocol] ShowFederatedModal function not available yet, retrying...');
@@ -123,6 +130,7 @@
         
         tryShowModal();
     };
+    }
 
     // Always-available function to show federated login modal (even if identity is present)
     window.peaceProtocolShowFederatedLoginModal = function() {
@@ -132,14 +140,7 @@
         
         if (window.peaceProtocolShowFederatedModal) {
             window.peaceProtocolShowFederatedModal(function(domain) {
-                // Same as above
-                const state = Math.random().toString(36).slice(2) + Date.now();
-                const returnUrl = encodeURIComponent(window.location.href.split('#')[0]);
-                localStorage.setItem('peace-federated-state', state);
-                localStorage.setItem('peace-federated-return', window.location.href.split('#')[0]);
-                const currentSite = window.location.origin;
-                const url = domain + '/?peace_get_token=1&return_site=' + encodeURIComponent(currentSite) + '&state=' + encodeURIComponent(state);
-                window.location.href = url;
+                peaceProtocolStartRemoteLogin(domain);
             });
         }
     };
@@ -168,40 +169,8 @@
         
         // Handle authorization codes received in URL parameters
         if (authCode && authSite) {
-            // console.log('[Peace Protocol] Authorization code received, storing in localStorage');
-            
-            // Store the authorization code in localStorage for the frontend to use
-            try {
-                let authorizations = [];
-                const stored = localStorage.getItem('peace-protocol-authorizations');
-                if (stored) {
-                    authorizations = JSON.parse(stored);
-                    if (!Array.isArray(authorizations)) authorizations = [];
-                }
-                
-                // Add the new authorization code
-                const newAuth = {
-                    site: authSite,
-                    code: authCode,
-                    timestamp: Date.now()
-                };
-                
-                // Remove any existing authorization for this site
-                authorizations = authorizations.filter(auth => auth.site !== authSite);
-                
-                // Add the new authorization
-                authorizations.push(newAuth);
-                
-                localStorage.setItem('peace-protocol-authorizations', JSON.stringify(authorizations));
-                // console.log('[Peace Protocol] Stored authorization code for site:', authSite);
-                
-                // Clean up the URL parameters
-                const cleanUrl = window.location.origin + window.location.pathname;
-                window.history.replaceState({}, document.title, cleanUrl);
-                
-            } catch (e) {
-                // console.error('[Peace Protocol] Error storing authorization code:', e);
-            }
+            const cleanUrl = window.location.origin + window.location.pathname;
+            window.history.replaceState({}, document.title, cleanUrl);
         }
         
         // Handle IndieAuth callback
@@ -227,51 +196,48 @@
             
             // Only proceed if we have a valid state and we're returning from the expected site
             if (state !== expectedState || !returnUrl) {
-                // console.log('[Peace Protocol] Invalid state or missing return URL, cleaning up');
                 cleanUpUrl();
                 return;
             }
-            
-            // console.log('[Peace Protocol] Processing code exchange for site:', site);
-            
-            // Try REST API first, then fall back to AJAX
+
             async function tryFederatedExchange() {
-                // Simple approach: redirect to source site to get the active token directly
-                const authUrl = site + '/?peace_get_token=1&return_site=' + encodeURIComponent(window.location.origin) + '&state=' + encodeURIComponent(state);
-                // console.log('[Peace Protocol] Redirecting to get token:', authUrl);
-                window.location.href = authUrl;
+                peaceProtocolStartRemoteLogin(site);
             }
             
             tryFederatedExchange();
         }
         
-        // Check if we should show the send peace modal (after returning from federated login)
-        const showModal = url.searchParams.get('peace_show_modal');
-        // console.log('[Peace Protocol] peace_show_modal parameter:', showModal);
-        
-        if (showModal === '1') {
-            // console.log('[Peace Protocol] Showing send peace modal after federated login');
-            // Clean up the URL
-            const cleanUrl = window.location.origin + window.location.pathname;
-            window.history.replaceState({}, document.title, cleanUrl);
-            
-            // Show the send peace modal immediately
-            if (window.peaceProtocolShowSendPeaceModal) {
-                // console.log('[Peace Protocol] Calling peaceProtocolShowSendPeaceModal');
-                window.peaceProtocolShowSendPeaceModal();
-            } else {
-                // console.log('[Peace Protocol] Send peace modal function not available');
-                // console.log('[Peace Protocol] Available window functions:', Object.keys(window).filter(key => key.includes('peace')));
-                
-                // Try again after a short delay in case the function loads later
-                setTimeout(() => {
-                    if (window.peaceProtocolShowSendPeaceModal) {
-                        // console.log('[Peace Protocol] Send peace modal function now available, calling it');
-                        window.peaceProtocolShowSendPeaceModal();
-                    } else {
-                        // console.log('[Peace Protocol] Send peace modal function still not available after delay');
+        const showModal = url.searchParams.get('peace_show_modal') === '1'
+            || (window.peaceprotocolData && window.peaceprotocolData.showSendPeaceModal);
+
+        if (showModal) {
+            let attempts = 0;
+            const openAfterLoginModal = function() {
+                const modal = document.getElementById('peace-modal');
+                if (window.peaceProtocolShowSendPeaceModal && modal) {
+                    const opened = window.peaceProtocolShowSendPeaceModal(true);
+                    if (opened !== false && modal.style.display === 'flex') {
+                        const cleanUrl = window.location.origin + window.location.pathname;
+                        window.history.replaceState({}, document.title, cleanUrl);
+                        const ajaxurl = (window.peaceprotocolData && window.peaceprotocolData.ajaxurl) ? window.peaceprotocolData.ajaxurl : '/wp-admin/admin-ajax.php';
+                        const nonce = (window.peaceprotocolData && (window.peaceprotocolData.sendPeaceNonce || window.peaceprotocolData.nonce)) ? (window.peaceprotocolData.sendPeaceNonce || window.peaceprotocolData.nonce) : '';
+                        const body = new FormData();
+                        body.append('action', 'peaceprotocol_modal_shown');
+                        body.append('_wpnonce', nonce);
+                        fetch(ajaxurl, { method: 'POST', credentials: 'same-origin', body: body }).catch(function() {});
+                        return;
                     }
-                }, 1000);
+                }
+                attempts += 1;
+                if (attempts < 40) {
+                    setTimeout(openAfterLoginModal, 150);
+                }
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', openAfterLoginModal);
+            } else {
+                openAfterLoginModal();
             }
         }
         

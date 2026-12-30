@@ -3,9 +3,9 @@
  * Plugin Name: Peace Protocol
  * Plugin URI: https://wilcosky.com/peace-protocol
  * Description: A decentralized way for WordPress admins to share peace, respect, and follow each other with cryptographic handshakes.
- * Version: 1.2.8
+ * Version: 1.3.0
  * Requires at least: 6.0
- * Tested up to: 6.9
+ * Tested up to: 7.2
  * Requires PHP: 7.4
  * Author: Billy Wilcosky
  * Author URI: https://wilcosky.com
@@ -17,11 +17,12 @@
 
 defined('ABSPATH') || exit;
 
-define('PEACEPROTOCOL_VERSION', '1.2.8');
+define('PEACEPROTOCOL_VERSION', '1.3.0');
 define('PEACEPROTOCOL_DIR', plugin_dir_path(__FILE__));
 define('PEACEPROTOCOL_URL', plugin_dir_url(__FILE__));
 
 require_once PEACEPROTOCOL_DIR . 'includes/register-cpt.php';
+require_once PEACEPROTOCOL_DIR . 'includes/auth.php';
 require_once PEACEPROTOCOL_DIR . 'includes/rest-endpoints.php';
 require_once PEACEPROTOCOL_DIR . 'includes/shortcodes.php';
 require_once PEACEPROTOCOL_DIR . 'includes/enqueue-assets.php';
@@ -73,6 +74,7 @@ add_action('init', function () {
     if ($current_version !== PEACEPROTOCOL_VERSION) {
         update_option('peaceprotocol_version', PEACEPROTOCOL_VERSION);
         update_option('peaceprotocol_js_version', PEACEPROTOCOL_VERSION . '.' . time());
+        flush_rewrite_rules();
     }
     
 
@@ -97,6 +99,6 @@ add_action('admin_post_peaceprotocol_force_cache_bust', function() {
     peaceprotocol_force_cache_bust();
     
     // Redirect back to admin page with success message
-    wp_redirect(admin_url('options-general.php?page=peace-protocol&cache_busted=1'));
+    wp_safe_redirect(admin_url('options-general.php?page=peace-protocol&cache_busted=1'));
     exit;
 });

@@ -1,12 +1,6 @@
 // Peace Protocol Admin JavaScript
 
 document.addEventListener('DOMContentLoaded', function() {
-    // Set up localStorage data for Peace Protocol
-    if (typeof peaceprotocolAdminData !== 'undefined' && peaceprotocolAdminData.tokens && peaceprotocolAdminData.site) {
-        var peaceKey = 'peace-protocol-data';
-        var data = { tokens: peaceprotocolAdminData.tokens, site: peaceprotocolAdminData.site };
-        localStorage.setItem(peaceKey, JSON.stringify(data));
-    }
     var unsubModalBg = document.getElementById('peace-unsub-modal-bg');
     var unsubModalSite = document.getElementById('peace-unsub-modal-site');
     var unsubFeedInput = document.getElementById('peace-unsub-feed-input');
@@ -45,7 +39,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 var formData = new FormData();
                 formData.append('action', 'peaceprotocol_delete_token');
                 formData.append('token', token);
-                formData.append('nonce', peaceprotocolAdminData.nonce);
+                formData.append('nonce', peaceprotocolAdminData.deleteNonce || peaceprotocolAdminData.nonce);
                 
                 fetch(peaceprotocolAdminData.ajaxurl, {
                     method: 'POST',
@@ -81,7 +75,7 @@ document.addEventListener('DOMContentLoaded', function() {
             var formData = new FormData();
             formData.append('action', 'peaceprotocol_rotate_tokens');
             formData.append('tokens', JSON.stringify(tokens));
-            formData.append('nonce', peaceprotocolAdminData.nonce);
+            formData.append('nonce', peaceprotocolAdminData.rotateNonce || peaceprotocolAdminData.nonce);
             
             fetch(peaceprotocolAdminData.ajaxurl, {
                 method: 'POST',

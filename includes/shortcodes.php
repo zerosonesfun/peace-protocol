@@ -24,6 +24,12 @@ add_shortcode('peaceprotocol_log_wall', function () {
 // Reusable function for peace hand button/modal markup
 if (!function_exists('peaceprotocol_render_hand_button')) {
     function peaceprotocol_render_hand_button() {
+        static $rendered = false;
+        if ($rendered) {
+            return '';
+        }
+        $rendered = true;
+
         // Get the button position setting
         $button_position = get_option('peaceprotocol_button_position', 'top-right');
         
@@ -89,14 +95,16 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
           <div id="peace-choice-modal-content" style="background:#fff;max-width:400px;padding:1.5rem;border-radius:0.5rem;color:#333;text-align:center;">
             <h2><?php esc_html_e('Choose Login Method', 'peace-protocol'); ?></h2>
             <p><?php esc_html_e('How would you like to authenticate?', 'peace-protocol'); ?></p>
-            <div style="display:flex;flex-direction:column;gap:0.8em;margin:1.5em 0;">
-              <button id="peace-protocol-login-btn" class="button button-primary" style="padding:0.8em;font-size:1em;">
-                <?php esc_html_e('Login with Peace Protocol', 'peace-protocol'); ?>
-              </button>
-              <button id="peace-indieauth-login-btn" class="button button-primary" style="padding:0.8em;font-size:1em;">
+            <div class="peace-choice-options">
+              <button id="peace-indieauth-login-btn" class="button button-primary">
                 <?php esc_html_e('Login with IndieAuth', 'peace-protocol'); ?>
               </button>
-              <button id="peace-what-is-btn" class="button" style="padding:0.8em;font-size:1em;">
+              <p class="peace-choice-note"><?php esc_html_e('Log in with your website or profile URL if your site/profile has IndieAuth.', 'peace-protocol'); ?></p>
+              <button id="peace-protocol-login-btn" class="button button-primary">
+                <?php esc_html_e('Login with Peace Protocol', 'peace-protocol'); ?>
+              </button>
+              <p class="peace-choice-note"><?php esc_html_e('Have a WordPress site with the Peace Protocol plugin? Use this option as another way to log in as your site plus auto subscribe to this site\'s RSS feed.', 'peace-protocol'); ?></p>
+              <button id="peace-what-is-btn" class="button">
                 <?php esc_html_e('What\'s this?', 'peace-protocol'); ?>
               </button>
             </div>
@@ -210,7 +218,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
         <div id="peace-federated-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.75);z-index:100002;align-items:center;justify-content:center;">
           <div id="peace-federated-modal-content" style="max-width:400px;padding:1rem;border-radius:0.5rem;">
             <h2 id="peace-federated-title"><?php esc_html_e('Log in as your site', 'peace-protocol'); ?></h2>
-            <p><?php esc_html_e('Enter your domain (e.g. https://yoursite.com):', 'peace-protocol'); ?></p>
+            <p id="peace-federated-prompt" data-peace-prompt="<?php echo esc_attr__('Enter your domain (e.g. https://yoursite.com):', 'peace-protocol'); ?>" data-indieauth-prompt="<?php echo esc_attr__('Enter your website or profile URL (e.g. https://yoursite.com or https://yoursite.com/author/you):', 'peace-protocol'); ?>"><?php esc_html_e('Enter your domain (e.g. https://yoursite.com):', 'peace-protocol'); ?></p>
             <input type="text" id="peace-federated-domain" style="width:100%;margin-bottom:0.7em;color:inherit;" placeholder="https://yoursite.com" />
             <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.5em;">
               <button id="peace-federated-cancel" class="button">Cancel</button>
@@ -231,7 +239,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
             <h2><?php esc_html_e('What is Peace Protocol?', 'peace-protocol'); ?></h2>
             <p><?php esc_html_e('Peace Protocol is a decentralized authentication system that allows WordPress administrators to securely authenticate across different websites without sharing passwords or personal information.', 'peace-protocol'); ?></p>
             <p><?php esc_html_e('It works by using cryptographic tokens and secure handshakes between sites, ensuring that only authorized administrators can access federated features.', 'peace-protocol'); ?></p>
-            <p><?php esc_html_e('This plugin supports both the original Peace Protocol method and the IndieAuth standard for maximum compatibility.', 'peace-protocol'); ?></p>
+            <p><?php esc_html_e('IndieAuth lets you log in with a website or author profile URL that supports IndieAuth. Peace Protocol lets a WordPress site with this plugin log in as that site and subscribe to this site\'s RSS feed.', 'peace-protocol'); ?></p>
             <div style="text-align:center;margin-top:1.5em;">
               <a href="https://github.com/zerosonesfun/peace-protocol" target="_blank" style="color:#2563eb;text-decoration:underline;">
                 <?php esc_html_e('Learn more on GitHub', 'peace-protocol'); ?>
@@ -278,6 +286,9 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
             const sendBtn = document.getElementById('peace-send');
             const cancelBtn = document.getElementById('peace-cancel');
             const noteEl = document.getElementById('peace-note');
+            if (!modal || !sendBtn || !cancelBtn || !noteEl) {
+                return;
+            }
             const successModal = document.getElementById('peace-success-modal');
             const successOk = document.getElementById('peace-success-ok');
             const noteCounter = document.getElementById('peace-note-counter');
@@ -323,12 +334,14 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                 return identities;
             }
 
-            btn.addEventListener('click', () => {
-                // Show the choice modal first
-                if (window.peaceProtocolShowChoiceModal) {
-                    window.peaceProtocolShowChoiceModal();
-                }
-            });
+            if (btn) {
+                btn.addEventListener('click', () => {
+                    // Show the choice modal first
+                    if (window.peaceProtocolShowChoiceModal) {
+                        window.peaceProtocolShowChoiceModal();
+                    }
+                });
+            }
 
             cancelBtn.addEventListener('click', () => {
                 modal.style.display = 'none';
@@ -342,7 +355,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                     return;
                 }
                 // Use selected identity
-                if (!selectedIdentity || !selectedIdentity.token || !selectedIdentity.site) {
+                if ((!selectedIdentity || !selectedIdentity.site) && !(window.peaceprotocolData && window.peaceprotocolData.canSendPeace)) {
                     alert('No valid Peace Protocol identity found in this browser. Please visit your site\'s admin to generate a token.');
                     modal.style.display = 'none';
                     return;
@@ -352,73 +365,52 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                 sendBtn.disabled = true;
                 modal.style.display = 'none';
 
-                // Try REST API first, then fall back to AJAX
                 async function trySendPeace() {
-                    // Get authorization for the federated site (the site we're sending peace as)
-                    let authorizations = [];
+                    const restNonce = window.peaceprotocolData && window.peaceprotocolData.nonce ? window.peaceprotocolData.nonce : '';
+                    const sendNonce = window.peaceprotocolData && window.peaceprotocolData.sendPeaceNonce ? window.peaceprotocolData.sendPeaceNonce : '';
+                    const ajaxEndpoint = (window.peaceprotocolData && window.peaceprotocolData.ajaxurl) ? window.peaceprotocolData.ajaxurl : ajaxurl;
+
                     try {
-                        const stored = localStorage.getItem('peace-protocol-authorizations');
-                        if (stored) authorizations = JSON.parse(stored);
-                        if (!Array.isArray(authorizations)) authorizations = [];
-                    } catch (e) {
-                        authorizations = [];
-                    }
-                    
-                    // Find authorization for the selected identity site
-                    const auth = authorizations.find(a => a.site === selectedIdentity.site);
-                    
-                    if (!auth) {
-                        throw new Error('No authorization found for site ' + selectedIdentity.site + '. Please authenticate first.');
-                    }
-                    
-                    // Since siteA authenticated and provided a valid authorization code,
-                    // we can trust that siteA is authorized to send peace on behalf of the user.
-                    // We'll verify the authorization code locally and send peace directly.
-                    
-                    try {
-                        // Send peace directly using the authorization code
-                        const response = await fetch('/wp-json/peace-protocol/v1/send-peace', {
+                        const sendUrl = (window.peaceprotocolData && window.peaceprotocolData.sendPeaceUrl) ? window.peaceprotocolData.sendPeaceUrl : '/wp-json/peace-protocol/v1/send-peace';
+                        const response = await fetch(sendUrl, {
                             method: 'POST',
+                            credentials: 'same-origin',
                             headers: {
                                 'Content-Type': 'application/json',
+                                'X-WP-Nonce': restNonce,
                             },
                             body: JSON.stringify({
-                                target_site: window.location.origin,
                                 message: note,
-                                authorization_code: auth.code,
-                                federated_site: selectedIdentity.site,
                             }),
                         });
 
                         if (response.ok) {
-                            return true; // Success
-                        } else {
-                            throw new Error('REST API failed, trying AJAX');
+                            return true;
                         }
+                        throw new Error('REST API failed, trying AJAX');
                     } catch (err) {
-                        // Fall back to AJAX
                         const formData = new FormData();
                         formData.append('action', 'peaceprotocol_send_peace');
-                        formData.append('target_site', window.location.origin);
                         formData.append('message', note);
-                        formData.append('authorization_code', auth.code);
-                        formData.append('federated_site', selectedIdentity.site);
-                        
-                        const ajaxResponse = await fetch(ajaxurl, {
+                        formData.append('nonce', sendNonce);
+                        formData.append('_wpnonce', sendNonce);
+
+                        const ajaxResponse = await fetch(ajaxEndpoint, {
                             method: 'POST',
+                            credentials: 'same-origin',
                             body: formData
                         });
-                        
+
                         if (!ajaxResponse.ok) {
                             throw new Error('AJAX also failed');
                         }
-                        
+
                         const ajaxData = await ajaxResponse.json();
                         if (!ajaxData.success) {
                             throw new Error(ajaxData.data || 'AJAX request failed');
                         }
-                        
-                        return true; // Success
+
+                        return true;
                     }
                 }
 
@@ -487,6 +479,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
             const federatedError = document.getElementById('peace-federated-error');
             const sendAsCurrentSite = document.getElementById('peace-send-as-current-site');
             const federatedTitle = document.getElementById('peace-federated-title');
+            const federatedPrompt = document.getElementById('peace-federated-prompt');
 
             // Redirect modal elements
             const redirectModal = document.getElementById('peace-redirect-modal');
@@ -519,9 +512,8 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                 choiceModal.style.display = 'none';
                 // Show federated modal for Peace Protocol
                 window.peaceProtocolShowFederatedModal(function(domain) {
-                    // This will trigger the regular Peace Protocol flow
                     if (window.peaceProtocolFederatedLogin) {
-                        window.peaceProtocolFederatedLogin();
+                        window.peaceProtocolFederatedLogin(domain);
                     }
                 }, 'peace-protocol');
             });
@@ -552,7 +544,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
             });
 
             // Function to show send peace modal
-            window.peaceProtocolShowSendPeaceModal = function() {
+            window.peaceProtocolShowSendPeaceModal = function(afterLogin) {
                 // Check if user is banned (if we're on a banned page)
                 if (window.location.search.includes('peace_banned=1')) {
                     alert('You are banned from sending peace.');
@@ -574,9 +566,14 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                 
                 refreshIdentities();
                 
-                if (selectedIdentity && selectedIdentity.token && selectedIdentity.site) {
+                if ((selectedIdentity && selectedIdentity.site) || (window.peaceprotocolData && window.peaceprotocolData.canSendPeace)) {
+                    if ((!selectedIdentity || !selectedIdentity.site) && window.peaceprotocolData && window.peaceprotocolData.siteUrl) {
+                        selectedIdentity = { site: window.peaceprotocolData.siteUrl, token: 'session' };
+                    }
                     document.getElementById('peace-modal-title').textContent = 'Send Peace?';
-                    document.getElementById('peace-modal-question').textContent = 'You may send a message to this site below.';
+                    document.getElementById('peace-modal-question').textContent = afterLogin && window.peaceprotocolData && window.peaceprotocolData.i18n_after_login
+                        ? window.peaceprotocolData.i18n_after_login
+                        : 'You may send a message to this site below.';
                     noteEl.style.display = 'block';
                     sendBtn.style.display = 'block';
                     cancelBtn.textContent = 'Cancel';
@@ -584,6 +581,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                     sendingAs.textContent = 'Sending as: ' + selectedIdentity.site;
                     modal.style.display = 'flex';
                     resetNoteCounter();
+                    return true;
                 } else {
                     // No identity found, show federated login modal instead
                     if (window.peaceProtocolShowFederatedModal) {
@@ -594,6 +592,7 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                             }
                         });
                     }
+                    return false;
                 }
             };
 
@@ -606,8 +605,14 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
               // Update title based on authentication method
               if (authMethod === 'indieauth') {
                 federatedTitle.textContent = 'Login with IndieAuth';
+                if (federatedPrompt) {
+                  federatedPrompt.textContent = federatedPrompt.getAttribute('data-indieauth-prompt') || federatedPrompt.textContent;
+                }
               } else {
                 federatedTitle.textContent = 'Login with Peace Protocol';
+                if (federatedPrompt) {
+                  federatedPrompt.textContent = federatedPrompt.getAttribute('data-peace-prompt') || federatedPrompt.textContent;
+                }
               }
               
               federatedSubmit.onclick = function(e) {
@@ -632,7 +637,10 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
                   federatedModal.style.display = 'none';
                   // Check if we have an identity for the current site
                   refreshIdentities();
-                  if (selectedIdentity && selectedIdentity.token && selectedIdentity.site) {
+                  if ((selectedIdentity && selectedIdentity.site) || (window.peaceprotocolData && window.peaceprotocolData.canSendPeace)) {
+                    if ((!selectedIdentity || !selectedIdentity.site) && window.peaceprotocolData && window.peaceprotocolData.siteUrl) {
+                        selectedIdentity = { site: window.peaceprotocolData.siteUrl, token: 'session' };
+                    }
                     document.getElementById('peace-modal-title').textContent = 'Give Peace?';
                     document.getElementById('peace-modal-question').textContent = 'Do you want to give peace to this site?';
                     noteEl.style.display = 'block';
@@ -649,111 +657,46 @@ if (!function_exists('peaceprotocol_render_hand_button')) {
               }
             };
 
-            // Function to handle regular Peace Protocol login
-            window.peaceProtocolFederatedLogin = function() {
-                // Get the domain from the federated modal
-                const domain = federatedDomain.value.trim().replace(/\/$/, '');
+            async function peaceProtocolStartLogin(action, field, value) {
+                const formData = new FormData();
+                formData.append('action', action);
+                formData.append(field, value);
+                formData.append('_wpnonce', '<?php echo esc_attr(wp_create_nonce("peaceprotocol_indieauth")); ?>');
+                const ajaxEndpoint = (window.peaceprotocolData && window.peaceprotocolData.ajaxurl) ? window.peaceprotocolData.ajaxurl : ajaxurl;
+                const response = await fetch(ajaxEndpoint, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: formData
+                });
+                const result = await response.json();
+                if (!result.success || !result.data || !result.data.redirect) {
+                    throw new Error((result && result.data) ? result.data : 'Login start failed');
+                }
+                window.location.href = result.data.redirect;
+            }
+
+            window.peaceProtocolFederatedLogin = function(domain) {
+                domain = (typeof domain === 'string' && domain ? domain : federatedDomain.value).trim().replace(/\/$/, '');
                 if (!domain.match(/^https?:\/\//)) {
                     alert('Please enter a valid URL (including https://)');
                     return;
                 }
-                
-                // Original Peace Protocol flow: redirect directly to siteA
-                const state = Math.random().toString(36).slice(2) + Date.now();
-                const returnUrl = encodeURIComponent(window.location.href.split('#')[0]);
-                localStorage.setItem('peace-federated-state', state);
-                localStorage.setItem('peace-federated-return', window.location.href.split('#')[0]);
-                const currentSite = window.location.origin;
-                const url = domain + '/?peace_get_token=1&return_site=' + encodeURIComponent(currentSite) + '&state=' + encodeURIComponent(state);
-                
-                // Direct redirect (no modal)
-                window.location.href = url;
+
+                peaceProtocolStartLogin('peaceprotocol_peace_start', 'remote_site', domain).catch(function(error) {
+                    alert(error.message || 'Could not start Peace Protocol login.');
+                });
             };
 
-            // Function to handle IndieAuth login
             window.peaceProtocolIndieAuthLogin = async function(domain) {
-                // Validate the domain parameter
                 if (!domain || !domain.match(/^https?:\/\//)) {
                     alert('Please enter a valid URL (including https://)');
                     return;
                 }
-                
+
                 try {
-                    // Step 1: Discover IndieAuth metadata using server-side discovery to avoid CORS
-                    console.log('IndieAuth: Starting discovery for domain:', domain);
-                    const metadata = await discoverIndieAuthMetadataServerSide(domain);
-                    if (!metadata || !metadata.authorization_endpoint) {
-                        throw new Error('Could not discover IndieAuth authorization endpoint');
-                    }
-                    
-                    // Generate PKCE code verifier and challenge
-                    const codeVerifier = generateCodeVerifier();
-                    const codeChallenge = await generateCodeChallenge(codeVerifier);
-                    const state = Math.random().toString(36).slice(2) + Date.now();
-                    
-                    // Store PKCE data in localStorage, keyed by state
-                    localStorage.setItem('peace-indieauth-code-verifier-' + state, codeVerifier);
-                    localStorage.setItem('peace-indieauth-state', state);
-                    localStorage.setItem('peace-indieauth-return-url', window.location.href.split('#')[0]);
-                    localStorage.setItem('peace-indieauth-target-site', domain);
-                    localStorage.setItem('peace-indieauth-metadata', JSON.stringify(metadata));
-                    
-                    // Build IndieAuth authorization URL using our custom endpoint
-                    const authUrl = new URL(domain + '/?peace_indieauth_auth=1');
-                    authUrl.searchParams.set('client_id', window.location.origin);
-                    authUrl.searchParams.set('redirect_uri', window.location.origin + '/peace-indieauth-callback/');
-                    authUrl.searchParams.set('state', state);
-                    authUrl.searchParams.set('code_challenge', codeChallenge);
-                    authUrl.searchParams.set('code_challenge_method', 'S256');
-                    authUrl.searchParams.set('scope', 'profile email');
-                    // Set me parameter to the site where the user is authenticating (siteA)
-                    console.log('IndieAuth: Setting me parameter to:', domain);
-                    authUrl.searchParams.set('me', domain);
-                    // Pass the authorization endpoint as a URL parameter
-                    authUrl.searchParams.set('authorization_endpoint', metadata.authorization_endpoint);
-                    
-                    // Debug logging
-                    console.log('IndieAuth: Authorization URL parameters:', {
-                        client_id: window.location.origin,
-                        redirect_uri: window.location.origin + '/peace-indieauth-callback/',
-                        me: domain,
-                        state: state,
-                        scope: 'profile email'
-                    });
-                    console.log('IndieAuth: Full authorization URL:', authUrl.toString());
-                    
-                    // Log the values server-side for debugging
-                    const formData = new FormData();
-                    formData.append('action', 'peaceprotocol_debug_log');
-                    formData.append('message', 'IndieAuth: Setting me parameter to: ' + domain + ', authUrl: ' + authUrl.toString());
-                    fetch(ajaxurl, {
-                        method: 'POST',
-                        body: formData
-                    }).catch(() => {}); // Ignore errors
-                    
-                    // Redirect to our custom auth endpoint
-                    window.location.href = authUrl.toString();
+                    await peaceProtocolStartLogin('peaceprotocol_indieauth_start', 'issuer', domain);
                 } catch (error) {
-                    console.error('IndieAuth discovery failed:', error);
-                    console.error('Discovery details:', {
-                        domain: domain,
-                        error: error.message,
-                        stack: error.stack
-                    });
-                    
-                    // More detailed error message
-                    let errorMessage = 'Failed to discover IndieAuth endpoint. ';
-                    if (error.message.includes('HTTP')) {
-                        errorMessage += 'The site may not be accessible or may be blocking requests.';
-                    } else if (error.message.includes('No IndieAuth metadata')) {
-                        errorMessage += 'The site does not appear to support IndieAuth. Make sure the site has IndieAuth metadata or authorization endpoints configured.';
-                    } else if (error.message.includes('Metadata missing')) {
-                        errorMessage += 'The site has IndieAuth links but the metadata is incomplete.';
-                    } else {
-                        errorMessage += 'Please make sure the site supports IndieAuth.';
-                    }
-                    
-                    alert(errorMessage);
+                    alert(error.message || 'Failed to start IndieAuth login. Please make sure the site supports IndieAuth.');
                 }
             };
 

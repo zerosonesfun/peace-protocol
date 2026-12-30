@@ -3,9 +3,7 @@ defined('ABSPATH') || exit;
 
 // Register federated_peer role on plugin activation
 add_action('init', function() {
-    // Only add the role if it doesn't exist
-    if (!get_role('federated_peer')) {
-        $result = add_role('federated_peer', __('Federated Peer', 'peace-protocol'), array(
+    $federated_caps = array(
             'read' => true,
             'edit_posts' => false,
             'delete_posts' => false,
@@ -57,30 +55,36 @@ add_action('init', function() {
             'edit_private_pages' => false,
             'read_private_pages' => false,
             'edit_published_posts' => false,
-            'publish_posts' => false,
             'delete_published_posts' => false,
             'edit_published_pages' => false,
             'publish_pages' => false,
             'delete_published_pages' => false,
             'delete_private_pages' => false,
             'delete_private_posts' => false,
-            'delete_posts' => false,
-            'delete_pages' => false,
-            'delete_others_pages' => false,
-            'delete_others_posts' => false,
-            'edit_others_pages' => false,
-            'edit_others_posts' => false,
-            'edit_pages' => false,
-            'edit_posts' => false,
-            'read' => true,
-        ));
-        
-        // error_log('Peace Protocol: Failed to create federated_peer role: ' . $result->get_error_message());
+    );
+
+    $role = get_role('federated_peer');
+    if (!$role) {
+        add_role('federated_peer', __('Federated Peer', 'peace-protocol'), $federated_caps);
+        $role = get_role('federated_peer');
+    }
+
+    if ($role) {
+        foreach ($federated_caps as $cap => $grant) {
+            if ($grant) {
+                $role->add_cap($cap);
+            } else {
+                $role->remove_cap($cap);
+            }
+        }
     }
 });
 
 // Block admin access for federated users
 add_action('admin_init', function() {
+    if (wp_doing_ajax()) {
+        return;
+    }
     if (is_user_logged_in() && current_user_can('federated_peer') && !current_user_can('manage_options')) {
         wp_die(esc_html__('Access denied. Federated users cannot access the admin area.', 'peace-protocol'), 403);
     }
@@ -95,84 +99,25 @@ add_action('after_setup_theme', function() {
 
 // Create or get federated user for a site
 function peaceprotocol_get_or_create_federated_user($site_url) {
-    // error_log('Peace Protocol: get_or_create_federated_user called with site_url: ' . $site_url);
-    
-    // Parse domain from site URL
-    $parsed_url = wp_parse_url($site_url);
-    if (!$parsed_url || !isset($parsed_url['host'])) {
-        // error_log('Peace Protocol: Failed to parse domain from site_url: ' . $site_url);
-        return false;
-    }
-    
-    $site_domain = $parsed_url['host'];
-    // error_log('Peace Protocol: Parsed domain: ' . $site_domain);
-    
-    // Generate username based on domain
-    $username = 'federated_' . str_replace(['.', '-'], '_', $site_domain);
-    // error_log('Peace Protocol: Generated username: ' . $username);
-    
-    // Check if user already exists
-    $user = get_user_by('login', $username);
-    
-    if (!$user) {
-        // error_log('Peace Protocol: User does not exist, creating new federated user');
-        
-        // Create new user
-        $user_id = wp_create_user($username, wp_generate_password(64, true, true), $username . '@' . $site_domain);
-        
-        if (is_wp_error($user_id)) {
-            // error_log('Peace Protocol: Failed to create federated user: ' . $user_id->get_error_message());
-            return false;
-        }
-        
-        // error_log('Peace Protocol: Created user with ID: ' . $user_id);
-        
-        // Set display name to be more user-friendly
-        $display_name = 'Federated User from ' . $site_domain;
-        $update_result = wp_update_user(array(
-            'ID' => $user_id,
-            'display_name' => $display_name,
-            'first_name' => 'Federated',
-            'last_name' => $site_domain
-        ));
-        
-        if (is_wp_error($update_result)) {
-            // error_log('Peace Protocol: Failed to update user display name: ' . $update_result->get_error_message());
-        }
-        
-        // error_log('Peace Protocol: Created federated user: ' . $username . ' for site: ' . $site_url);
-    } else {
-        // error_log('Peace Protocol: Found existing federated user: ' . $username);
-    }
-    
-    return $user;
+    return peaceprotocol_get_or_create_site_user($site_url);
 }
 
 // Log in federated user
 function peaceprotocol_login_federated_user($site_url) {
-    // error_log('Peace Protocol: login_federated_user called with site_url: ' . $site_url);
-    
-    // Get or create federated user
     $user = peaceprotocol_get_or_create_federated_user($site_url);
-    
-    if (!$user) {
-        // error_log('Peace Protocol: Failed to get or create federated user for site: ' . $site_url);
+    if (!$user || !peaceprotocol_is_federated_account($user, get_user_meta($user->ID, 'federated_site', true))) {
         return false;
     }
-    
-    // error_log('Peace Protocol: Got user object: ' . $user->user_login . ' (ID: ' . $user->ID . ')');
-    
-    // Log in the user
-    wp_set_current_user($user->ID);
-    wp_set_auth_cookie($user->ID, true);
-    
-    // error_log('Peace Protocol: Logged in federated user: ' . $user->user_login . ' for site: ' . $site_url);
-    
+
     return $user;
 }
 
 // Handle federated authorization code return
 function peaceprotocol_handle_federated_auth_return($auth_code, $federated_site, $state) {
+    return false;
+}
+
+function peaceprotocol_handle_federated_auth_return_legacy($auth_code, $federated_site, $state) {
     // error_log('Peace Protocol: Handling federated auth return - code: ' . $auth_code . ', site: ' . $federated_site . ', state: ' . $state);
     
     // Get all authorizations

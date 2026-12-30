@@ -1,282 +1,181 @@
 === Peace Protocol ===
 Contributors: wilcosky
-Tags: federation, peace, decentralized, security, cryptographic
+Tags: federation, peace, decentralized, security, indieauth
 Requires at least: 6.0
-Tested up to: 6.9
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.7
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A secure, decentralized protocol for WordPress administrators to connect their sites and build a network of trust through cryptographic handshakes.
-
-https://www.youtube.com/watch?v=GsbEmvPEzR8
+Log in with IndieAuth or Peace Protocol, then send a peace message. Peace Protocol login also subscribes your site to the other site's RSS feed.
 
 == Description ==
 
-**Peace Protocol** enables WordPress site administrators to authenticate as their website and send cryptographically signed "peace" messages to other WordPress sites running the same protocol. This creates a decentralized network where admins can establish trust relationships, share peace, and enable cross-site interactions.
+Peace Protocol lets someone log in on another WordPress site and leave a short peace message.
 
-## 🔒 **Security-First Design**
+There are two ways to log in.
 
-### **Admin-Only Authentication**
-- **WordPress Administrators Only**: This plugin is designed exclusively for WordPress site administrators
-- **Site-Level Authentication**: Admins authenticate as their website, not as individual users
-- **No Public Registration**: No public user registration system - only federated users created after secure handshakes
-- **Cryptographic Tokens**: Each site uses cryptographically secure tokens for authentication
+IndieAuth accepts any URL that supports IndieAuth. That can be a site homepage or a profile URL.
 
-### **Federated User System**
-- **Limited Permissions**: Federated users can only comment on posts, no admin access
-- **Automatic Cleanup**: Federated users are removed when the plugin is uninstalled
-- **Role-Based Security**: Federated users have the `federated_peer` role with minimal capabilities
-- **No Dashboard Access**: Federated users cannot access WordPress admin areas
+Peace Protocol login is for a WordPress administrator signing in as their site. After that login, the identity site is subscribed to the visited site's RSS feed. IndieAuth login does not subscribe to a feed.
 
-### **Token Security**
-- **Cryptographically Secure**: Tokens are generated using WordPress's secure password generator
-- **Token Rotation**: Support for multiple tokens with automatic rotation
-- **Secure Storage**: Tokens are stored securely in WordPress options
-- **Expiring Authorization Codes**: Authorization codes expire after 5 minutes
+Both login methods can send a peace message after login.
 
-## 🌟 **Key Features**
+= How login works =
 
-### **Core Functionality**
-- **Send Peace**: Send cryptographically signed peace messages to other WordPress sites
-- **Peace Log Wall**: Display received peace messages using the `[peaceprotocol_log_wall]` shortcode
-- **Automatic Feed Subscription**: Automatically subscribe to peace feeds from sites you connect with
-- **Token Management**: Generate, rotate, and manage authentication tokens
-- **User Banning System**: Ban problematic users with reason tracking
-- **IndieAuth Support**: Alternative authentication using the IndieAuth standard with PKCE
+A peace hand button can appear on the site, or you can place it with `[peaceprotocol_hand_button]`. The login box lists IndieAuth first, then Peace Protocol.
 
-### **Federated Login System**
-- **Cross-Site Authentication**: Users from remote sites can comment as their site identity
-- **Seamless Integration**: Works with existing WordPress comment systems
-- **Secure Handshake**: Only sites completing the cryptographic handshake can create federated logins
-- **Automatic User Creation**: Creates federated users automatically after successful handshake
-- **Dual Authentication**: Support for both Peace Protocol tokens and IndieAuth standard
+For IndieAuth, the visitor enters a website or profile URL. The site looks up the IndieAuth endpoints, the visitor approves the login, and the visited site creates or reuses a federated account for the returned profile URL. Authors can approve IndieAuth with their profile URL. An administrator can also approve the site homepage.
 
-### **Admin Interface**
-- **Token Management**: Generate, view, and delete authentication tokens
-- **Feed Management**: View and manage subscribed peace feeds
-- **Peace Log**: View all received peace messages in the admin area
-- **User Banning**: Ban users with reason tracking and management
-- **Settings Configuration**: Configure button position and auto-insertion
+For Peace Protocol, the visitor enters the URL of a WordPress site that has this plugin. They log in there as an administrator and approve the request. The identity site subscribes to the visited site's RSS feed. The visited site then logs them in as that site.
 
-### **Frontend Features**
-- **Peace Button**: Floating peace hand button (✌️) that can be positioned anywhere
-- **Auto-Insertion**: Automatically insert the peace button on your site
-- **Shortcode Support**: Use `[peaceprotocol_hand_button]` to manually place the button
-- **Responsive Design**: Works on all devices and screen sizes
-- **Dark Mode Support**: Automatically adapts to user's color scheme preference
-- **Choice Modal**: User-friendly modal to choose between Peace Protocol and IndieAuth authentication
+After either login, the visitor can send a peace message with an optional note of up to 50 characters. Received messages can be shown with `[peaceprotocol_log_wall]`.
 
-### **Technical Features**
-- **REST API**: Modern REST API endpoints for all functionality
-- **AJAX Fallback**: AJAX endpoints for sites with REST API disabled
-- **CORS Support**: Proper CORS headers for cross-site communication
-- **Translation Ready**: Full internationalization support with multiple languages
-- **Custom Post Types**: Uses custom post types for peace logs
-- **IndieAuth Endpoints**: Full IndieAuth specification compliance with authorization and token endpoints
-- **PKCE Support**: Proof Key for Code Exchange for enhanced security
+= Federated accounts =
 
-## 🚀 **How It Works**
+A successful login creates a `federated_peer` account tied to the remote site or profile URL. Those accounts cannot open the WordPress admin, edit posts, or upload files. Uninstalling the plugin removes them.
 
-### **For WordPress Administrators**
+Administrators can ban a user from the Users screen. Banned users are logged out and cannot send peace.
 
-1. **Install & Activate**: Install the plugin and activate it on your WordPress site
-2. **Generate Tokens**: Go to Settings > Peace Protocol and generate authentication tokens
-3. **Send Peace**: Use the peace button to send cryptographically signed peace to other sites
-4. **Build Network**: Connect with other WordPress sites and build a network of trust
+= Admin =
 
-### **Federated Login Process**
+Settings are under Settings > Peace Protocol. You can manage tokens, hide the automatic button, change the button position, and unsubscribe from feeds.
 
-#### **Peace Protocol Authentication**
-1. **User from Site A** visits Site B and wants to comment
-2. **User clicks "Peace"** button on Site B
-3. **User chooses "Login with Peace Protocol"** from the choice modal
-4. **Site B redirects** to Site A for authentication
-5. **Site A validates** the user and generates an authorization code
-6. **User is redirected** back to Site B with the authorization code
-7. **Site B automatically** logs in the user as a federated user from Site A
-8. **User can comment** on Site B as "siteacom"
+Peace logs also show up in the WordPress admin.
 
-#### **IndieAuth Authentication**
-1. **User from Site A** visits Site B and wants to comment
-2. **User clicks "Peace"** button on Site B
-3. **User chooses "Login with IndieAuth"** from the choice modal
-4. **Site B discovers** IndieAuth endpoints on Site A
-5. **Site B redirects** to Site A's IndieAuth authorization endpoint
-6. **Site A validates** the user and generates an authorization code
-7. **User is redirected** back to Site B with the authorization code
-8. **Site B exchanges** the code for an access token using PKCE
-9. **Site B automatically** logs in the user as a federated user from Site A
-10. **User can comment** on Site B as "Logged in as siteacom"
+= Other details =
 
-### **Security Flow**
-
-1. **Cryptographic Handshake**: Sites exchange cryptographically signed tokens
-2. **Token Validation**: Each peace message is validated using secure tokens
-3. **Federated User Creation**: Only after successful handshake are federated users created
-4. **Limited Permissions**: Federated users have minimal permissions and no admin access
-5. **Automatic Cleanup**: All federated data is removed on plugin uninstall
-
-## 🛡️ **Security Considerations**
-
-### **What This Plugin Does NOT Do**
-- ❌ **No Public User Registration**: Only WordPress administrators can use this plugin (federated users are created automatically after secure handshakes)
-- ❌ **No Admin Access for Federated Users**: Federated users cannot access WordPress admin
-- ❌ **No Database Access**: Federated users cannot access sensitive site data
-- ❌ **No File System Access**: Federated users cannot upload or modify files
-- ❌ **No Plugin/Theme Management**: Federated users cannot install or modify plugins/themes
-
-### **What This Plugin DOES Do**
-- ✅ **Site-to-Site Authentication**: WordPress admins authenticate as their website
-- ✅ **Cryptographic Verification**: All peace messages are cryptographically signed
-- ✅ **Limited Federated Access**: Federated users can only comment on posts
-- ✅ **Automatic Cleanup**: All federated data is removed on uninstall
-- ✅ **Secure Token Management**: Tokens are cryptographically secure and can be rotated
-
-## 🌍 **Internationalization**
-
-Peace Protocol is fully translation-ready and includes translations for:
-- English (default)
-- Spanish (es_ES)
-- French (fr_FR)
-- Japanese (ja)
-- Chinese Simplified (zh_CN)
+* REST endpoints with AJAX fallbacks
+* IndieAuth authorization, token, and metadata endpoints, with PKCE
+* Translations for Spanish, French, Japanese, and Simplified Chinese
 
 == Installation ==
 
-1. **Upload** the plugin files to `/wp-content/plugins/peace-protocol/`
-2. **Activate** the plugin through the 'Plugins' screen in WordPress
-3. **Configure** by going to Settings > Peace Protocol
-4. **Generate Tokens** for site authentication
-5. **Customize** button position and auto-insertion settings
+1. Upload the plugin files to `/wp-content/plugins/peace-protocol/`
+2. Activate the plugin through the Plugins screen in WordPress
+3. Open Settings > Peace Protocol if you want to change the button or manage tokens and feeds
 
 == Frequently Asked Questions ==
 
 = What is Peace Protocol? =
-Peace Protocol is a secure, decentralized protocol that allows WordPress site administrators to authenticate as their website and send cryptographically signed "peace" messages to other WordPress sites. It creates a network of trust between WordPress sites.
+
+It is a WordPress plugin for logging in on another site and sending a peace message. You can log in with IndieAuth or with Peace Protocol.
 
 = Who can use this plugin? =
-This plugin is designed exclusively for WordPress site administrators. Only administrators can generate tokens and send peace messages. Regular users cannot use the core functionality.
+
+Anyone visiting a site with the plugin can try to log in. IndieAuth login needs an author, editor, or administrator on the identity site. Peace Protocol login needs an administrator on the identity site. Only administrators can manage tokens, feeds, and bans.
+
+= What is the difference between the two login methods? =
+
+IndieAuth works with any URL that supports IndieAuth, including a homepage or a profile URL. Peace Protocol login signs in as a WordPress site, and only that method subscribes the identity site to the visited site's RSS feed. Both methods can send a peace message after login.
 
 = Is this secure? =
-Yes, Peace Protocol is built with security-first design:
-- Only WordPress administrators can use the core functionality
-- All authentication uses cryptographically secure tokens
-- Federated users have minimal permissions and cannot access admin areas
-- All federated data is automatically cleaned up on plugin uninstall
-- Authorization codes expire after 5 minutes
+
+Logins require a completed handshake. Federated accounts have limited permissions and cannot access the admin. Authorization codes expire after a few minutes. Administrators can ban users.
 
 = What are federated users? =
-Federated users are special WordPress users created when someone from another site completes a peace handshake. They can only comment on posts and cannot access the WordPress admin area. They are automatically removed when the plugin is uninstalled.
 
-= What is a "token" and why do I need multiple? =
-Tokens are cryptographically secure strings used to authenticate your site when sending peace to others. Generating multiple tokens allows you to rotate them for better security, and to revoke tokens if needed without losing access.
+They are WordPress accounts created after a successful login from another site or profile. They are tied to that remote URL, cannot use the admin, and are removed if the plugin is uninstalled.
 
-= How do I send peace to another site? =
-Use the peace hand button (✌️) on your site or the `[peaceprotocol_hand_button]` shortcode. Enter the target site's URL and an optional note, then send peace. The other site must also have the Peace Protocol plugin installed and activated.
+= What is a token and why do I need more than one? =
 
-= What happens when I send peace? =
-Your site is subscribed to the other site's feed, allowing you to follow their updates. The handshake is logged and can be viewed in your admin area. If the other site has the plugin, they'll receive your peace message.
+Tokens belong to the Peace Protocol handshake. You can keep extra tokens so you can delete an old one without being left with none.
+
+= How do I send peace? =
+
+Click the peace hand button, log in with IndieAuth or Peace Protocol, then send a message. The note can be up to 50 characters. You can also place the button with `[peaceprotocol_hand_button]`.
+
+= Does sending peace subscribe me to a feed? =
+
+Feed subscription happens after a Peace Protocol login, on the identity site. IndieAuth login and sending a peace message do not subscribe to a feed.
 
 = Can I unsubscribe from a feed? =
-Yes, you can manage your subscribed feeds from the Peace Protocol settings page in your WordPress admin.
+
+Yes. Subscribed feeds are listed on the Peace Protocol settings page.
 
 = What shortcodes are available? =
-- `[peaceprotocol_hand_button]` - Display the peace button
-- `[peaceprotocol_log_wall]` - Display received peace messages
 
-= Is this plugin translation-ready? =
-Yes! All user-facing text is translatable, and translation files for several languages are included (Spanish, French, Japanese, Chinese Simplified).
+* `[peaceprotocol_hand_button]`: display the peace button
+* `[peaceprotocol_log_wall]`: display received peace messages
 
-= What features are planned for the future? =
-Future updates may include post liking, enhanced commenting, site discovery, and other social features to further connect the WordPress ecosystem.
+= Is this plugin translation ready? =
+
+Yes. User facing text is translatable, and translation files are included for Spanish, French, Japanese, and Simplified Chinese.
 
 = Can I customize the peace button position? =
-Yes, you can configure the button position (top-right, top-left, bottom-right, bottom-left) in the Peace Protocol settings, or disable auto-insertion and use the shortcode instead.
+
+Yes. You can set the position to top right, top left, bottom right, or bottom left, or hide the automatic button and use the shortcode.
 
 = What if I want to ban a user? =
-The plugin includes a comprehensive user banning system. You can ban users with reason tracking, and banned users cannot send peace or use any Peace Protocol features.
+
+Administrators can ban or unban users from the Users screen and add a reason. Banned users cannot send peace.
 
 == Screenshots ==
 
-1. **Peace Protocol Settings Page**: Manage tokens, feeds, and configuration
-2. **Send Peace Modal**: Send cryptographically signed peace to other sites
-3. **Peace Log Wall**: Display received peace messages using shortcode
-4. **Token Management**: Generate, rotate, and manage authentication tokens
-5. **Feed Management**: View and manage subscribed peace feeds
-6. **User Banning**: Ban users with reason tracking and management
+1. Peace Protocol settings page
+2. Send peace modal
+3. Peace log wall
+4. Token management
+5. Feed management
+6. User banning
 
 == Changelog ==
 
+= 1.3.0 =
+* IndieAuth login accepts any IndieAuth URL, including a site homepage or a profile URL
+* Peace Protocol login signs in as a site administrator and subscribes that site to this site's RSS feed
+* Both login methods can send a peace message after login
+* Fixes for federated AJAX, profile identity, feed subscription, and guestbook notes
+
+= 1.2.9 =
+* Security: IndieAuth and Peace Protocol login now require a completed server-side handshake
+* Security: Federated accounts can no longer take over existing WordPress users
+* Security: Send-peace guestbook notes are authorized from the logged-in session
+
 = 1.2.8 =
-* Compatible with WordPress 6.9
+* Tested with WordPress 6.9
 
 = 1.2.7 =
-* **Bug Fix**: Fixed REST API federated site identity issue where peace messages showed incorrect sending site
-* **REST API Enhancement**: Added missing from_site parameter to REST API calls for proper federated site attribution
-* **Cross-Site Communication**: Peace messages now correctly show the actual federated site that sent them via REST API
+* Peace messages sent through the REST API now show the correct sending site
 
 = 1.2.6 =
-* **Bug Fix**: Fixed federated site identity issue where peace messages showed incorrect sending site
-* **Federated Authentication**: Peace messages now correctly show the actual federated site that sent them
-* **User Experience**: Improved accuracy of peace attribution when using cross-site authentication
+* Peace messages now show the site that actually sent them
 
 = 1.2.5 =
-* **Bug Fix**: Fixed "headers already sent" session warning that occurred when used alongside other plugins
-* **Session Security**: Improved session handling to prevent conflicts with AJAX and early-output plugins
-* **Compatibility**: Enhanced compatibility with other WordPress plugins that output content early in page load
+* Fixed a session warning that could appear when another plugin had already sent output
 
 = 1.2.2 =
-* Adjustments to prepare for .org review
+* Changes for WordPress.org review
 
 = 1.2.1 =
-* **Bug Fix**: Fixed redirect bug in IndieAuth flow when user is already logged in
-* **Feature**: Added automatic feed subscription to IndieAuth flow (matching regular Peace Protocol behavior)
-* **UX Improvement**: IndieAuth completion now works consistently whether user is logged in or not
+* Fixed IndieAuth login when the user was already logged in
+* IndieAuth login also subscribed to the other site's feed in this version
 
 = 1.2.0 =
-* **Major Feature**: Added IndieAuth support as an alternative authentication method
-* **PKCE Security**: Implemented Proof Key for Code Exchange for enhanced security
-* **Dual Authentication**: Users can now choose between Peace Protocol tokens and IndieAuth
-* **Choice Modal**: New user-friendly modal to select authentication method
-* **IndieAuth Endpoints**: Full IndieAuth specification compliance with authorization and token endpoints
-* **Enhanced UX**: Improved modal design with dark mode support and better styling
-* **Discovery System**: Automatic IndieAuth endpoint discovery with fallback mechanisms
-* **Cross-Site Compatibility**: Seamless integration with existing IndieAuth implementations
-* **Security**: Maintained all existing security features while adding IndieAuth support
+* Added IndieAuth as a second login method, with PKCE
+* Added a choice between Peace Protocol and IndieAuth
 
 = 1.1.3 =
-* **Code Quality**: Fixed PHP syntax errors and improved code structure
-* **PHPCS Compliance**: Added file-level PHPCS ignore comments for cross-site REST API endpoints
-* **Security**: Maintained token-based authentication security model
-* **Bug Fixes**: Resolved brace matching issues in template_redirect function
+* Fixed PHP syntax errors
 
 = 1.1.2 =
-* **Code Cleanup**: Removed all error_log and console.log statements for production readiness
-* **Improved Performance**: Cleaner codebase without debug logging overhead
-* **Better User Experience**: No more debug output cluttering user interfaces
+* Removed debug logging from the production code
 
 = 1.1.0 =
-* **Major Security Enhancement**: Added comprehensive user banning system
-* **Improved Token Management**: Fixed token deletion issues with special characters
-* **Enhanced Federated Login**: Better error handling and user experience
-* **Code Cleanup**: Removed duplicate JavaScript functions
-* **Better Documentation**: Updated security documentation and user guides
+* Added user banning
+* Fixed token deletion when a token contained special characters
 
 = 1.0.1 =
-* **Initial Public Release**: Core Peace Protocol functionality
-* **Federated Login System**: Cross-site authentication for commenting
-* **Token Management**: Secure token generation and rotation
-* **Feed Subscription**: Automatic feed management
-* **Translation Support**: Multiple language support included
-* **REST API**: Modern API endpoints with AJAX fallback
-* **User Banning**: Basic user management system
+* First public release
 
 == Upgrade Notice ==
 
+= 1.3.0 =
+IndieAuth login now works with a site or profile URL. Peace Protocol login still signs in as your site and subscribes to the other site's feed. Both methods can send a peace message.
+
 = 1.1.0 =
-Major security enhancement with comprehensive user banning system and improved token management. All existing functionality remains the same, with better security and user experience.
+Adds user banning and token management fixes.
 
 = 1.0.1 =
-First public release of Peace Protocol. Connect your WordPress site to others and start building a decentralized network of trust with secure, cryptographic handshakes. 
+First public release of Peace Protocol.

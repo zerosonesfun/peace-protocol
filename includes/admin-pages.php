@@ -21,48 +21,16 @@ function peaceprotocol_admin_page()
         return;
     }
 
-    // Handle federated return parameters
     if (isset($_GET['peace_federated_return']) && isset($_GET['peace_federated_state'])) {
-        $return_site = esc_url_raw(wp_unslash($_GET['peace_federated_return']));
+        $return_site = peaceprotocol_normalize_url(wp_unslash($_GET['peace_federated_return']));
         $state = sanitize_text_field(wp_unslash($_GET['peace_federated_state']));
-        
-        // error_log('Peace Protocol Admin: Federated return detected - return_site: ' . $return_site . ', state: ' . $state);
-        
-        // Generate authorization code
-        $auth_code = peaceprotocol_generate_secure_token(32);
-        $expires = time() + 300; // 5 minutes
-        
-        // Store authorization code
-        $authorizations = get_option('peaceprotocol_authorizations', array());
-        $authorizations[$auth_code] = array(
-            'site_url' => get_site_url(),
-            'return_site' => $return_site,
-            'expires' => $expires,
-            'used' => false
-        );
-        update_option('peaceprotocol_authorizations', $authorizations);
-        
-        // error_log('Peace Protocol Admin: Generated authorization code: ' . $auth_code . ' for return site: ' . $return_site);
-        
-        // Subscribe this site to the return site's feed
-        peaceprotocol_subscribe_to_feed($return_site);
-        
-        // Redirect back to return site with authorization code
-        $redirect = $return_site;
-        $separator = strpos($return_site, '?') !== false ? '&' : '?';
-        $redirect .= $separator . 'peace_authorization_code=' . urlencode($auth_code) . '&peace_federated_site=' . urlencode(get_site_url()) . '&peace_federated_state=' . urlencode($state);
-        
-        // error_log('Peace Protocol Admin: Redirecting to: ' . $redirect);
-        wp_redirect($redirect);
-        exit;
-    }
-
-    // --- Rotate tokens before any output ---
-    $tokens = get_option('peaceprotocol_tokens', []);
-    if (count($tokens) > 1) {
-        $first = array_shift($tokens);
-        $tokens[] = $first;
-        update_option('peaceprotocol_tokens', $tokens);
+        if ($return_site && $state) {
+            wp_safe_redirect(add_query_arg(array(
+                'return_site' => $return_site,
+                'state' => $state,
+            ), peaceprotocol_peace_authorize_url()));
+            exit;
+        }
     }
 
     // --- Handle POST actions before output ---
@@ -78,6 +46,18 @@ function peaceprotocol_admin_page()
         update_option('peaceprotocol_hide_auto_button', $hide_auto_button);
         update_option('peaceprotocol_button_position', $button_position);
         echo '<div class="updated"><p>' . esc_html__('Settings saved.', 'peace-protocol') . '</p></div>';
+    }
+
+    if (isset($_POST['peace_unsub_feed'])) {
+        check_admin_referer('peaceprotocol_unsub_feed');
+        $unsub_feed = esc_url_raw(wp_unslash($_POST['peace_unsub_feed']));
+        $feeds = get_option('peaceprotocol_feeds', []);
+        $feeds = array_filter($feeds, function ($feed) use ($unsub_feed) {
+            return $feed !== $unsub_feed;
+        });
+        update_option('peaceprotocol_feeds', array_values($feeds));
+        wp_safe_redirect(admin_url('options-general.php?page=peace-protocol'));
+        exit;
     }
 
     $tokens = get_option('peaceprotocol_tokens', []);
@@ -224,38 +204,6 @@ function peaceprotocol_admin_page()
             html += '</tbody></table>';
             html += '<p><em>Note: Only the active token (first one) is synced to your browser\'s localStorage for use on the frontend.</em></p>';
             
-            // Add debug section
-            html += '<h3 style="margin-top: 2em; color: #666;">Debug Information</h3>';
-            html += '<div style="background: #f9f9f9; padding: 1em; border-radius: 4px; font-family: monospace; font-size: 12px;">';
-            html += '<p><strong>Active Token (Database):</strong></p>';
-            if (tokens.length > 0) {
-                html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + tokens[0].replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;') + '</p>';
-                html += '<p><strong>Token Length:</strong> ' + tokens[0].length + ' characters</p>';
-            } else {
-                html += '<p style="color: #dc3232;">No tokens in database</p>';
-            }
-            
-            html += '<p><strong>localStorage Identities:</strong></p>';
-            html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + JSON.stringify(identities, null, 2).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;') + '</p>';
-            
-            // Check if localStorage matches database
-            const localStorageToken = identities.find(id => id.site === site)?.token;
-            if (localStorageToken && tokens.length > 0) {
-                const matches = localStorageToken === tokens[0];
-                html += '<p><strong>Token Match:</strong> <span style="color: ' + (matches ? '#46b450' : '#dc3232') + '; font-weight: bold;">' + (matches ? '✓ MATCHES' : '✗ MISMATCH') + '</span></p>';
-                if (!matches) {
-                    html += '<p><strong>localStorage Token:</strong></p>';
-                    html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + (localStorageToken || '').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>';
-                    html += '<p><strong>localStorage Token Length:</strong> ' + (localStorageToken || '').length + ' characters</p>';
-                }
-            } else if (!localStorageToken && tokens.length > 0) {
-                html += '<p><strong>Token Match:</strong> <span style="color: #dc3232; font-weight: bold;">✗ NO TOKEN IN LOCALSTORAGE</span></p>';
-            } else if (localStorageToken && tokens.length === 0) {
-                html += '<p><strong>Token Match:</strong> <span style="color: #dc3232; font-weight: bold;">✗ NO TOKENS IN DATABASE</span></p>';
-            }
-            
-            html += '</div>';
-            
             tableDiv.innerHTML = html;
             
             // Add event listeners for delete buttons
@@ -308,13 +256,14 @@ function peaceprotocol_admin_page()
         </script>
 
         <h2><?php esc_html_e('Subscribed Peace Feeds', 'peace-protocol'); ?></h2>
-        <p><?php esc_html_e('These are sites you\'ve sent peace to.', 'peace-protocol'); ?></p>
+        <p><?php esc_html_e('These feeds were added after a Peace Protocol login.', 'peace-protocol'); ?></p>
         <!-- Admin styles are now handled by enqueue-assets.php -->
         <div id="peace-unsub-modal-bg">
             <div id="peace-unsub-modal">
                 <h3><?php esc_html_e('Unsubscribe from Feed?', 'peace-protocol'); ?></h3>
                 <p id="peace-unsub-modal-site"></p>
                 <form method="post" id="peace-unsub-form">
+                    <?php wp_nonce_field('peaceprotocol_unsub_feed'); ?>
                     <input type="hidden" name="peace_unsub_feed" id="peace-unsub-feed-input" value="" />
                     <button type="submit" class="button button-primary">Unsubscribe</button>
                     <button type="button" class="button" id="peace-unsub-cancel">Cancel</button>
@@ -327,7 +276,13 @@ function peaceprotocol_admin_page()
             foreach ($feeds as $feed_url) {
                 echo '<div class="peace-feed-card">';
                 echo '<h3>' . esc_html($feed_url) . '</h3>';
-                $rss = @fetch_feed($feed_url);
+                if (!peaceprotocol_is_safe_remote_url($feed_url)) {
+                    echo '<div class="feed-error">' . esc_html__('Could not fetch feed.', 'peace-protocol') . '</div>';
+                    echo '<button class="button button-secondary unsubscribe-btn" data-feed-url="' . esc_attr($feed_url) . '">' . esc_html__('Unsubscribe', 'peace-protocol') . '</button>';
+                    echo '</div>';
+                    continue;
+                }
+                $rss = fetch_feed($feed_url);
                 if (is_wp_error($rss)) {
                     echo '<div class="feed-error">' . esc_html__('Could not fetch feed.', 'peace-protocol') . '</div>';
                 } else {
@@ -363,15 +318,6 @@ function peaceprotocol_admin_page()
     <div id="peace-protocol-message" style="margin-top:1em;" role="alert"></div>
     <!-- Admin JavaScript is now handled by enqueue-assets.php -->
     <?php
-    if (isset($_POST['peace_unsub_feed'])) {
-        $unsub_feed = esc_url_raw(wp_unslash($_POST['peace_unsub_feed']));
-        $feeds = get_option('peaceprotocol_feeds', []);
-        $feeds = array_filter($feeds, function($f) use ($unsub_feed) { return $f !== $unsub_feed; });
-        update_option('peaceprotocol_feeds', array_values($feeds));
-        echo '<div class="updated"><p>' . esc_html__('Unsubscribed from feed:', 'peace-protocol') . ' ' . esc_html($unsub_feed) . '</p></div>';
-        wp_safe_redirect(admin_url('options-general.php?page=peace-protocol'));
-        exit;
-    }
 }
 
 function peaceprotocol_rotate_tokens_callback() {
@@ -399,7 +345,10 @@ function peaceprotocol_rotate_tokens_callback() {
     }
     
     // Sanitize each token in the array
-    $tokens = array_map('sanitize_text_field', $tokens);
+    $tokens = array_values(array_filter(array_map('sanitize_text_field', $tokens)));
+    if (!$tokens) {
+        wp_send_json_error('Invalid tokens', 400);
+    }
     
     update_option('peaceprotocol_tokens', $tokens);
     wp_send_json_success();

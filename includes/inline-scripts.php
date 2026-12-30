@@ -12,14 +12,7 @@ defined('ABSPATH') || exit;
 
 // Add inline scripts for shortcode pages
 function peaceprotocol_add_shortcode_inline_scripts() {
-    global $post;
-    
-    // Only add if shortcode is used on the page
-    if (!is_a($post, 'WP_Post') || !has_shortcode($post->post_content, 'peaceprotocol_log_wall')) {
-        return;
-    }
-    
-    wp_add_inline_script('peace-protocol-frontend', peaceprotocol_get_shortcode_inline_script());
+    return;
 }
 
 // Get shortcode inline script
@@ -99,7 +92,7 @@ function peaceprotocol_get_shortcode_inline_script() {
                 return;
             }
             // Use selected identity
-            if (!selectedIdentity || !selectedIdentity.token || !selectedIdentity.site) {
+            if ((!selectedIdentity || !selectedIdentity.site) && !(window.peaceprotocolData && window.peaceprotocolData.canSendPeace)) {
                 alert('No valid Peace Protocol identity found in this browser. Please visit your site\'s admin to generate a token.');
                 modal.style.display = 'none';
                 return;
@@ -228,38 +221,6 @@ function peaceprotocol_get_admin_inline_script() {
         });
         html += '</tbody></table>';
         html += '<p><em>Note: Only the active token (first one) is synced to your browser\'s localStorage for use on the frontend.</em></p>';
-        
-        // Add debug section
-        html += '<h3 style="margin-top: 2em; color: #666;">Debug Information</h3>';
-        html += '<div style="background: #f9f9f9; padding: 1em; border-radius: 4px; font-family: monospace; font-size: 12px;">';
-        html += '<p><strong>Active Token (Database):</strong></p>';
-        if (tokens.length > 0) {
-            html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + tokens[0].replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;') + '</p>';
-            html += '<p><strong>Token Length:</strong> ' + tokens[0].length + ' characters</p>';
-        } else {
-            html += '<p style="color: #dc3232;">No tokens in database</p>';
-        }
-        
-        html += '<p><strong>localStorage Identities:</strong></p>';
-        html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + JSON.stringify(identities, null, 2).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;') + '</p>';
-        
-        // Check if localStorage matches database
-        const localStorageToken = identities.find(id => id.site === site)?.token;
-        if (localStorageToken && tokens.length > 0) {
-            const matches = localStorageToken === tokens[0];
-            html += '<p><strong>Token Match:</strong> <span style="color: ' + (matches ? '#46b450' : '#dc3232') + '; font-weight: bold;">' + (matches ? '✓ MATCHES' : '✗ MISMATCH') + '</span></p>';
-            if (!matches) {
-                html += '<p><strong>localStorage Token:</strong></p>';
-                html += '<p style="word-break: break-all; background: #fff; padding: 0.5em; border: 1px solid #ddd;">' + (localStorageToken || '').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>';
-                html += '<p><strong>localStorage Token Length:</strong> ' + (localStorageToken || '').length + ' characters</p>';
-            }
-        } else if (!localStorageToken && tokens.length > 0) {
-            html += '<p><strong>Token Match:</strong> <span style="color: #dc3232; font-weight: bold;">✗ NO TOKEN IN LOCALSTORAGE</span></p>';
-        } else if (localStorageToken && tokens.length === 0) {
-            html += '<p><strong>Token Match:</strong> <span style="color: #dc3232; font-weight: bold;">✗ NO TOKENS IN DATABASE</span></p>';
-        }
-        
-        html += '</div>';
         
         tableDiv.innerHTML = html;
         

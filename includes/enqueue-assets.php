@@ -22,25 +22,24 @@ add_action('wp_enqueue_scripts', function () {
 
     wp_localize_script('peace-protocol-frontend', 'peaceprotocolData', [
         'restUrl' => rest_url('peace-protocol/v1/receive'),
+        'sendPeaceUrl' => rest_url('peace-protocol/v1/send-peace'),
         'ajaxurl' => admin_url('admin-ajax.php'),
         'nonce' => wp_create_nonce('wp_rest'),
         'federatedLoginNonce' => wp_create_nonce('peaceprotocol_federated_login'),
+        'authNonce' => wp_create_nonce('peaceprotocol_indieauth'),
+        'sendPeaceNonce' => wp_create_nonce('peaceprotocol_send_peace'),
+        'loggedIn' => is_user_logged_in(),
+        'canSendPeace' => function_exists('peaceprotocol_sender_identity') && (bool) peaceprotocol_sender_identity(),
+        'showSendPeaceModal' => function_exists('peaceprotocol_should_show_post_login_modal') && peaceprotocol_should_show_post_login_modal(),
         'i18n_confirm' => __('Do you want to give peace to this site?', 'peace-protocol'),
+        'i18n_after_login' => __('You signed in with your site successfully. Before you go off and explore you may leave a message for the owner of this site. As a way to let them know you were here.', 'peace-protocol'),
         'i18n_yes' => __('Yes', 'peace-protocol'),
         'i18n_no' => __('Cancel', 'peace-protocol'),
         'i18n_note' => __('Optional note (max 50 characters):', 'peace-protocol'),
         'i18n_send' => __('Send Peace', 'peace-protocol'),
         'i18n_cancel' => __('Cancel', 'peace-protocol'),
-        'siteUrl' => get_site_url(),
-        'version' => $js_version, // Add version to peaceprotocolData for debugging
-        'debug' => [
-            'fileVersion' => $file_version,
-            'pluginVersion' => $plugin_version,
-            'storedVersion' => $stored_version,
-            'finalVersion' => $js_version,
-            'fileExists' => file_exists($js_file),
-            'fileModTime' => file_exists($js_file) ? filemtime($js_file) : 'N/A',
-        ],
+        'siteUrl' => home_url('/'),
+        'version' => $js_version,
     ]);
     
     // Add script to clear ban flags and ensure proper function loading
@@ -74,6 +73,8 @@ add_action('admin_enqueue_scripts', function ($hook) {
     wp_localize_script('peace-protocol-admin', 'peaceprotocolAdminData', [
         'ajaxurl' => admin_url('admin-ajax.php'),
         'nonce' => wp_create_nonce('peaceprotocol_admin'),
+        'deleteNonce' => wp_create_nonce('peaceprotocol_delete_token'),
+        'rotateNonce' => wp_create_nonce('peaceprotocol_rotate_tokens'),
         'tokens' => $tokens,
         'site' => $site_url,
         'i18n_confirm_delete' => __('Are you sure you want to delete this token?', 'peace-protocol'),

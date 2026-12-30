@@ -56,7 +56,7 @@ add_action('admin_footer-users.php', function() {
 });
 
 // Handle banned user page - SIMPLE VERSION
-add_action('init', function() {
+add_action('template_redirect', function() {
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only operation, no data modification
     if (isset($_GET['peace_banned']) && $_GET['peace_banned'] === '1') {
         // Output a simple banned page and exit
@@ -111,21 +111,16 @@ add_action('init', function() {
         <h1>🚫 ACCESS DENIED</h1>
         <p>You are banned from accessing this site.</p>';
         
-        // Get ban reason if available - try to get user ID from URL first
-        $user_id = null;
+        $user_id = 0;
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only operation, no data modification
-        if (isset($_GET['user_id']) && is_numeric($_GET['user_id'])) {
+        if (!empty($_GET['notice'])) {
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only operation, no data modification
-            $user_id = intval($_GET['user_id']);
-        } else {
-            // Fallback to current user if they\'re still logged in
-            $current_user = wp_get_current_user();
-            if ($current_user->exists()) {
-                $user_id = $current_user->ID;
-            }
+            $notice = sanitize_text_field(wp_unslash($_GET['notice']));
+            $user_id = (int) get_transient('peaceprotocol_ban_notice_' . $notice);
+            delete_transient('peaceprotocol_ban_notice_' . $notice);
         }
-        
-        if ($user_id) {
+
+        if ($user_id && peaceprotocol_is_user_id_banned($user_id)) {
             $ban_reasons = get_option('peaceprotocol_ban_reasons', array());
             $reason = $ban_reasons[$user_id] ?? '';
             if ($reason) {
@@ -263,9 +258,13 @@ add_action('template_redirect', function() {
         if (in_array($current_user->ID, $banned_users)) {
             // Log out the user
             wp_logout();
-            
-            // Redirect to banned page with user ID so we can show the reason
-            wp_redirect(home_url('/?peace_banned=1&user_id=' . $current_user->ID));
+
+            $notice = function_exists('peaceprotocol_random_token') ? peaceprotocol_random_token(16) : wp_generate_password(16, false, false);
+            set_transient('peaceprotocol_ban_notice_' . $notice, $current_user->ID, 10 * MINUTE_IN_SECONDS);
+            wp_safe_redirect(add_query_arg(array(
+                'peace_banned' => '1',
+                'notice' => $notice,
+            ), home_url('/')));
             exit;
         } else {
             // User is not banned, clear any ban flag from localStorage
@@ -370,20 +369,13 @@ add_filter('manage_users_custom_column', function($value, $column_name, $user_id
 
 // Helper function to check if current user is banned
 function peaceprotocol_is_user_banned() {
-    // Check if we're on the banned page
-    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only operation, no data modification
-    if (isset($_GET['peace_banned']) && $_GET['peace_banned'] === '1') {
-        return true;
-    }
-    
-    // Check if user is logged in and banned
     if (is_user_logged_in()) {
         $current_user = wp_get_current_user();
         $banned_users = get_option('peaceprotocol_banned_users', array());
-        
+
         return in_array($current_user->ID, $banned_users);
     }
-    
+
     return false;
 }
 
@@ -397,7 +389,8 @@ function peaceprotocol_is_user_id_banned($user_id) {
 add_action('rest_api_init', function() {
     // Block banned users from all peace protocol endpoints
     add_filter('rest_pre_dispatch', function($result, $server, $request) {
-        if (peaceprotocol_is_user_banned()) {
+        $route = (string) $request->get_route();
+        if (strpos($route, '/peace-protocol/') === 0 && peaceprotocol_is_user_banned()) {
             return new WP_Error('banned_user', 'You are banned from using this service', array('status' => 403));
         }
         return $result;

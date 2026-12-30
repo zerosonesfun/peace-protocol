@@ -53,23 +53,13 @@ function peaceprotocol_receive_peace($request) {
     // error_log('Peace Protocol REST: Token: ' . $token);
     // error_log('Peace Protocol REST: From site: ' . $from_site);
     
-    // Validate token
-    $identity = peaceprotocol_validate_token($token);
-    // error_log('Peace Protocol REST: Token validation result: ' . print_r($identity, true));
-    
+    $identity = function_exists('peaceprotocol_sender_identity') ? peaceprotocol_sender_identity() : false;
     if (!$identity) {
-        // error_log('Peace Protocol REST: Token validation failed');
-        return new WP_Error('invalid_token', 'Invalid token', array('status' => 403));
+        return new WP_Error('forbidden', 'Authentication required', array('status' => 403));
     }
-    
-    // Check if the sending site's user is banned (for federated users)
-    if (function_exists('peaceprotocol_is_user_banned') && peaceprotocol_is_user_banned()) {
-        // error_log('Peace Protocol REST: Banned user attempted to send peace');
-        return new WP_Error('user_banned', 'You are banned from sending peace', array('status' => 403));
-    }
-    
-    // Use from_site if provided, otherwise fall back to token's site_url
-    $sending_site = $from_site ?: $identity['site_url'];
+
+    $message = peaceprotocol_limit_peace_message($message);
+    $sending_site = $identity['site_url'];
     
     // error_log('Peace Protocol REST: Identity validated: ' . print_r($identity, true));
     // error_log('Peace Protocol REST: Using sending site: ' . $sending_site);
@@ -106,20 +96,7 @@ add_action('rest_api_init', function () {
         'methods' => 'POST',
         'callback' => 'peaceprotocol_receive_peace',
                     'permission_callback' => function() {
-            // This endpoint is intentionally public for cross-site peace protocol federation
-            // Security is handled via token validation in the callback function
-            return true;
-        }
-        ]);
-        // Add a test endpoint for debugging
-        register_rest_route('peace-protocol/v1', '/test', [
-            'methods' => 'GET',
-                    'callback' => function() { 
-            return new WP_REST_Response(['success' => true], 200);
-        },
-        'permission_callback' => function() {
-            // This endpoint is intentionally public for testing peace protocol connectivity
-            return true;
+            return function_exists('peaceprotocol_sender_identity') && (bool) peaceprotocol_sender_identity();
         }
         ]);
         // error_log('Peace Protocol: REST routes registered');
@@ -129,9 +106,10 @@ add_action('rest_api_init', function () {
 // Add CORS headers for REST API
 add_action('rest_api_init', function() {
     add_filter('rest_pre_serve_request', function($served, $result, $request, $server) {
-        if (strpos($request->get_route(), '/peace-protocol/') === 0) {
+        $route = (string) $request->get_route();
+        if ($route === '/peace-protocol/v1/federated-exchange') {
             header('Access-Control-Allow-Origin: *');
-            header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+            header('Access-Control-Allow-Methods: POST, OPTIONS');
             header('Access-Control-Allow-Headers: Content-Type, Authorization');
         }
         return $served;
@@ -141,9 +119,10 @@ add_action('rest_api_init', function() {
 // Handle preflight OPTIONS requests
 add_action('rest_api_init', function() {
     add_filter('rest_pre_dispatch', function($result, $server, $request) {
-        if ($request->get_method() === 'OPTIONS' && strpos($request->get_route(), '/peace-protocol/') === 0) {
+        $route = (string) $request->get_route();
+        if ($request->get_method() === 'OPTIONS' && $route === '/peace-protocol/v1/federated-exchange') {
             header('Access-Control-Allow-Origin: *');
-            header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+            header('Access-Control-Allow-Methods: POST, OPTIONS');
             header('Access-Control-Allow-Headers: Content-Type, Authorization');
             return new WP_REST_Response([], 200);
         }
@@ -152,12 +131,12 @@ add_action('rest_api_init', function() {
 });
 
 // Discover IndieAuth metadata from a URL (server-side version) - moved here to avoid function order issues
-function peaceprotocol_discover_indieauth_metadata($url) {
+function peaceprotocol_discover_indieauth_metadata_legacy($url) {
     error_log("Peace Protocol: Starting server-side IndieAuth discovery for: {$url}");
     
     try {
         // Fetch the URL to find indieauth-metadata link
-        $response = wp_remote_get($url, array(
+        $response = peaceprotocol_safe_remote_get($url, array(
             'timeout' => 30,
             'headers' => array(
                 'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
@@ -274,7 +253,7 @@ function peaceprotocol_discover_indieauth_metadata($url) {
     }
     
     // Fetch the metadata document
-    $metadata_response = wp_remote_get($metadata_url, array(
+    $metadata_response = peaceprotocol_safe_remote_get($metadata_url, array(
         'timeout' => 30,
         'headers' => array(
             'Accept' => 'application/json'
@@ -312,115 +291,35 @@ function peaceprotocol_discover_indieauth_metadata($url) {
     }
 }
 
-// AJAX fallback for receiving peace (when REST API is disabled)
-add_action('wp_ajax_peaceprotocol_receive_peace', function() {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
-    // error_log('Peace Protocol: AJAX receive_peace handler called (logged in)');
-    
-    // Check if current user is banned
-    if (function_exists('peaceprotocol_is_user_banned') && peaceprotocol_is_user_banned()) {
-        // error_log('Peace Protocol: Banned user attempted to receive peace via AJAX');
-        wp_send_json_error('You are banned from receiving peace', 403);
+function peaceprotocol_ajax_receive_peace() {
+    $nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+    if (!$nonce && isset($_POST['_wpnonce'])) {
+        $nonce = sanitize_text_field(wp_unslash($_POST['_wpnonce']));
     }
-    
-    if (!isset($_POST['from_site']) || !isset($_POST['token']) || !isset($_POST['note'])) {
-        // error_log('Peace Protocol: AJAX missing required fields');
-        wp_send_json_error('Missing required fields');
-    }
-    
-    $from = sanitize_text_field(wp_unslash($_POST['from_site']));
-    $token = sanitize_text_field(wp_unslash($_POST['token']));
-    $note = sanitize_text_field(wp_unslash($_POST['note']));
-    
-    // error_log('Peace Protocol: AJAX from_site=' . $from . ', token=' . substr($token, 0, 8) . '..., note=' . $note);
-
-    // Check if token is valid for the from_site
-    // First check current site's tokens
-    $tokens = get_option('peaceprotocol_tokens', []);
-    // error_log('Peace Protocol: AJAX peace_tokens: ' . print_r($tokens, true));
-    $token_valid = in_array($token, $tokens, true);
-    
-    // If not valid in current site, check if it's a federated token
-    if (!$token_valid) {
-        // Check if this token was issued via federated exchange
-        $codes = get_option('peaceprotocol_federated_codes', []);
-        // error_log('Peace Protocol: AJAX peace_federated_codes: ' . print_r($codes, true));
-        foreach ($codes as $code_data) {
-            // error_log('Peace Protocol: AJAX checking code_data: ' . print_r($code_data, true));
-            if ($code_data['token'] === $token && $code_data['site'] === $from) {
-                $token_valid = true;
-                // error_log('Peace Protocol: AJAX token matched in federated codes');
-                break;
-            }
-        }
-    }
-    
-    if (!$token_valid) {
-        // error_log('Peace Protocol: AJAX invalid token');
-        wp_send_json_error('Invalid token', 403);
+    if (!wp_verify_nonce($nonce, 'peaceprotocol_send_peace') && !wp_verify_nonce($nonce, 'wp_rest')) {
+        wp_send_json_error('Invalid nonce', 403);
     }
 
-    // Save Peace Log
-    $log_id = wp_insert_post([
-        'post_type' => 'peaceprotocol_log',
-        'post_title' => 'Peace from ' . $from,
-        'post_content' => $note,
-        'post_status' => 'publish',
-        'meta_input' => ['from_site' => $from, 'note' => $note]
-    ]);
-
-    // error_log('Peace Protocol: AJAX peace log created with ID: ' . $log_id);
-    wp_send_json_success(['log_id' => $log_id]);
-});
-
-add_action('wp_ajax_nopriv_peaceprotocol_receive_peace', function() {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
-    // error_log('Peace Protocol: AJAX receive_peace handler called (not logged in)');
-    if (!isset($_POST['from_site']) || !isset($_POST['token']) || !isset($_POST['note'])) {
-        // error_log('Peace Protocol: AJAX missing required fields (nopriv)');
-        wp_send_json_error('Missing required fields');
-    }
-    
-    $from = sanitize_text_field(wp_unslash($_POST['from_site']));
-    $token = sanitize_text_field(wp_unslash($_POST['token']));
-    $note = sanitize_text_field(wp_unslash($_POST['note']));
-    
-    // error_log('Peace Protocol: AJAX nopriv from_site=' . $from . ', token=' . substr($token, 0, 8) . '..., note=' . $note);
-
-    // Check if token is valid for the from_site
-    // First check current site's tokens
-    $tokens = get_option('peaceprotocol_tokens', []);
-    $token_valid = in_array($token, $tokens, true);
-    
-    // If not valid in current site, check if it's a federated token
-    if (!$token_valid) {
-        // Check if this token was issued via federated exchange
-        $codes = get_option('peaceprotocol_federated_codes', []);
-        foreach ($codes as $code_data) {
-            if ($code_data['token'] === $token && $code_data['site'] === $from) {
-                $token_valid = true;
-                break;
-            }
-        }
-    }
-    
-    if (!$token_valid) {
-        // error_log('Peace Protocol: AJAX nopriv invalid token');
-        wp_send_json_error('Invalid token', 403);
+    $identity = function_exists('peaceprotocol_sender_identity') ? peaceprotocol_sender_identity() : false;
+    if (!$identity) {
+        wp_send_json_error('Authentication required', 403);
     }
 
-    // Save Peace Log
-    $log_id = wp_insert_post([
-        'post_type' => 'peaceprotocol_log',
-        'post_title' => 'Peace from ' . $from,
-        'post_content' => $note,
-        'post_status' => 'publish',
-        'meta_input' => ['from_site' => $from, 'note' => $note]
-    ]);
+    $note = isset($_POST['note']) ? peaceprotocol_limit_peace_message(wp_unslash($_POST['note'])) : '';
+    if ($note === '' && isset($_POST['message'])) {
+        $note = peaceprotocol_limit_peace_message(wp_unslash($_POST['message']));
+    }
 
-    // error_log('Peace Protocol: AJAX nopriv peace log created with ID: ' . $log_id);
-    wp_send_json_success(['log_id' => $log_id]);
-});
+    $log_id = peaceprotocol_store_peace_log($identity['site_url'], $note);
+    if (is_wp_error($log_id)) {
+        wp_send_json_error('Failed to save peace log');
+    }
+
+    wp_send_json_success(array('log_id' => $log_id));
+}
+
+add_action('wp_ajax_peaceprotocol_receive_peace', 'peaceprotocol_ajax_receive_peace');
+add_action('wp_ajax_nopriv_peaceprotocol_receive_peace', 'peaceprotocol_ajax_receive_peace');
 
 // AJAX fallback for federated auth (when REST API is disabled)
 add_action('wp_ajax_peaceprotocol_federated_auth', function() {
@@ -429,52 +328,11 @@ add_action('wp_ajax_peaceprotocol_federated_auth', function() {
         wp_send_json_error('Missing required fields');
     }
     
-    $token = sanitize_text_field(wp_unslash($_POST['token']));
-    $remote_site = esc_url_raw(wp_unslash($_POST['remote_site']));
-    $state = sanitize_text_field(wp_unslash($_POST['state']));
-    
-    $tokens = get_option('peaceprotocol_tokens', []);
-    if (!in_array($token, $tokens, true)) {
-        wp_send_json_error('Invalid token', 403);
-    }
-    
-    $active_token = is_array($tokens) && count($tokens) ? $tokens[0] : '';
-    $code = peaceprotocol_generate_secure_token(20);
-    $expires = time() + 300; // 5 minutes
-    $codes = get_option('peaceprotocol_codes', array());
-    $codes[$code] = [
-        'site_url' => get_site_url(),
-        'expires' => $expires,
-    ];
-    update_option('peaceprotocol_codes', $codes);
-    wp_send_json_success(['code' => $code]);
+    wp_send_json_error('Authorization requires admin consent', 403);
 });
 
 add_action('wp_ajax_nopriv_peaceprotocol_federated_auth', function() {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
-    if (!isset($_POST['token']) || !isset($_POST['remote_site']) || !isset($_POST['state'])) {
-        wp_send_json_error('Missing required fields');
-    }
-    
-    $token = sanitize_text_field(wp_unslash($_POST['token']));
-    $remote_site = esc_url_raw(wp_unslash($_POST['remote_site']));
-    $state = sanitize_text_field(wp_unslash($_POST['state']));
-    
-    $tokens = get_option('peaceprotocol_tokens', []);
-    if (!in_array($token, $tokens, true)) {
-        wp_send_json_error('Invalid token', 403);
-    }
-    
-    $active_token = is_array($tokens) && count($tokens) ? $tokens[0] : '';
-    $code = peaceprotocol_generate_secure_token(20);
-    $expires = time() + 300; // 5 minutes
-    $codes = get_option('peaceprotocol_codes', array());
-    $codes[$code] = [
-        'site_url' => get_site_url(),
-        'expires' => $expires,
-    ];
-    update_option('peaceprotocol_codes', $codes);
-    wp_send_json_success(['code' => $code]);
+    wp_send_json_error('Authorization requires admin consent', 403);
 });
 
 // AJAX fallback for federated exchange (when REST API is disabled)
@@ -482,99 +340,24 @@ add_action('wp_ajax_peaceprotocol_federated_exchange', 'peaceprotocol_ajax_feder
 add_action('wp_ajax_nopriv_peaceprotocol_federated_exchange', 'peaceprotocol_ajax_federated_exchange');
 
 function peaceprotocol_ajax_federated_exchange() {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
-    // error_log('Peace Protocol AJAX: federated_exchange called');
-    // error_log('Peace Protocol AJAX: POST data: ' . print_r($_POST, true));
-    
     if (!isset($_POST['code']) || !isset($_POST['site'])) {
         wp_send_json_error('Missing required fields');
     }
-    
+
     $code = sanitize_text_field(wp_unslash($_POST['code']));
-    $site = esc_url_raw(wp_unslash($_POST['site']));
-    
-    // error_log('Peace Protocol AJAX: Code: ' . $code . ', Site: ' . $site);
-    
-    // Check if this is an authorization code (new system) or a regular code (old system)
-    $authorizations = get_option('peaceprotocol_authorizations', array());
-    
-    if (isset($authorizations[$code])) {
-        // This is an authorization code from the new system
-        $auth_data = $authorizations[$code];
-        
-        if ($auth_data['expires'] < time() || $auth_data['used']) {
-            // error_log('Peace Protocol AJAX: Authorization code expired or used');
-            unset($authorizations[$code]);
-            update_option('peaceprotocol_authorizations', $authorizations);
-            wp_die('Authorization code expired or used', 403);
-        }
-        
-        // Mark as used
-        $authorizations[$code]['used'] = true;
-        update_option('peaceprotocol_authorizations', $authorizations);
-        
-        // Generate new token for this site
-        $token = peaceprotocol_generate_secure_token(64);
-        $expires = time() + 86400; // 24 hours
-        
-        // Store in federated identities so this site knows about the token
-        $federated_identities = get_option('peaceprotocol_federated_identities', array());
-        $federated_identities[] = array(
-            'site_url' => $auth_data['site_url'],
-            'token' => $token,
-            'expires' => $expires
-        );
-        update_option('peaceprotocol_federated_identities', $federated_identities);
-        
-        // error_log('Peace Protocol AJAX: Exchanged authorization code for token: ' . $token . ' for site: ' . $auth_data['site_url']);
-        
-        wp_die(json_encode(array('success' => true, 'token' => $token)), 200);
-    } else {
-        // This is a regular code from the old system
-        $codes = get_option('peaceprotocol_codes', array());
-        // error_log('Peace Protocol AJAX: Available codes: ' . print_r($codes, true));
-        
-        if (!isset($codes[$code])) {
-            // error_log('Peace Protocol AJAX: Code not found');
-            wp_die('Invalid code', 403);
-        }
-        
-        $code_data = $codes[$code];
-        // error_log('Peace Protocol AJAX: Code data: ' . print_r($code_data, true));
-        
-        if ($code_data['expires'] < time()) {
-            // error_log('Peace Protocol AJAX: Code expired');
-            unset($codes[$code]);
-            update_option('peaceprotocol_codes', $codes);
-            wp_die('Code expired', 403);
-        }
-        
-        // Generate new token for this site
-        $token = peaceprotocol_generate_secure_token(64);
-        $expires = time() + 86400; // 24 hours
-        
-        // Store in federated identities so this site knows about the token
-        $federated_identities = get_option('peaceprotocol_federated_identities', array());
-        $federated_identities[] = array(
-            'site_url' => $code_data['site_url'],
-            'token' => $token,
-            'expires' => $expires
-        );
-        update_option('peaceprotocol_federated_identities', $federated_identities);
-        
-        // Remove used code
-        unset($codes[$code]);
-        update_option('peaceprotocol_codes', $codes);
-        
-        // error_log('Peace Protocol AJAX: Exchanged code for token: ' . $token . ' for site: ' . $code_data['site_url']);
-        // error_log('Peace Protocol AJAX: Federated identities after exchange: ' . print_r($federated_identities, true));
-        
-        wp_die(json_encode(array('success' => true, 'token' => $token)), 200);
+    $site = peaceprotocol_normalize_url(wp_unslash($_POST['site']));
+    $stored = peaceprotocol_consume_authorization_code($code, $site);
+    if (!$stored) {
+        wp_send_json_error('Invalid authorization code', 403);
     }
+
+    $token = peaceprotocol_issue_federated_token($site);
+    wp_send_json_success(array('token' => $token));
 }
 
 // Federated login endpoints
 add_action('template_redirect', function () {
+    return;
     // Handle ?peace_get_token=1&return_site=...&state=... (normal flow)
     if (isset($_GET['peace_get_token']) && $_GET['peace_get_token'] == '1' && isset($_GET['return_site']) && isset($_GET['state'])) {
         $return_site = esc_url_raw(wp_unslash($_GET['return_site']));
@@ -944,6 +727,7 @@ add_action('template_redirect', function () {
 
 // Handle IndieAuth authorization requests (before IndieAuth plugin processes them)
 add_action('template_redirect', function() {
+    return;
     // Handle IndieAuth authorization requests with our custom parameters
     // Note: No nonce verification needed here as this is an OAuth2/IndieAuth authorization endpoint
     // that must be accessible from external sites for the OAuth flow to work
@@ -1191,6 +975,7 @@ add_action('template_redirect', function() {
 
 // Handle IndieAuth authorization endpoint (following IndieAuth spec)
 add_action('template_redirect', function() {
+    return;
     // Check if this is our IndieAuth authorization endpoint
     if (strpos(sanitize_text_field($_SERVER['REQUEST_URI'] ?? ''), '/peace-indieauth-authorization/') === 0) {
         
@@ -1364,6 +1149,7 @@ add_action('template_redirect', function() {
 
 // Handle IndieAuth callback
 add_action('template_redirect', function() {
+    return;
     // Handle ?peace_indieauth_callback=1 (IndieAuth flow)
     if (isset($_GET['peace_indieauth_callback']) && $_GET['peace_indieauth_callback'] == '1' &&
         isset($_GET['code']) && isset($_GET['state'])) {
@@ -1438,23 +1224,7 @@ add_action('rest_api_init', function () {
     register_rest_route('peace-protocol/v1', '/federated-auth', [
         'methods' => 'POST',
         'callback' => function ($request) {
-            $token = sanitize_text_field($request['token']);
-            $remote_site = esc_url_raw($request['remote_site']);
-            $state = sanitize_text_field($request['state']);
-            $tokens = get_option('peaceprotocol_tokens', []);
-            if (!in_array($token, $tokens, true)) {
-                return new WP_Error('invalid_token', 'Invalid token', ['status' => 403]);
-            }
-            $active_token = is_array($tokens) && count($tokens) ? $tokens[0] : '';
-            $code = peaceprotocol_generate_secure_token(20);
-            $expires = time() + 300; // 5 minutes
-            $codes = get_option('peaceprotocol_codes', array());
-            $codes[$code] = [
-                'site_url' => get_site_url(),
-                'expires' => $expires,
-            ];
-            update_option('peaceprotocol_codes', $codes);
-            return ['success' => true, 'code' => $code];
+            return new WP_Error('consent_required', 'Authorization requires admin consent', ['status' => 403]);
         },
         'permission_callback' => function() {
             // This endpoint is intentionally public for cross-site peace protocol federation
@@ -1470,39 +1240,13 @@ add_action('rest_api_init', function () {
             // error_log('Peace Protocol REST: Request parameters: ' . print_r($request->get_params(), true));
             
             $code = sanitize_text_field($request->get_param('code'));
-            $site = esc_url_raw($request->get_param('site'));
-            
-            // error_log('Peace Protocol REST: Code: ' . $code . ', Site: ' . $site);
-            
-            // Use the correct option name for authorization codes
-            $authorizations = get_option('peaceprotocol_authorizations', array());
-            // error_log('Peace Protocol REST: Available authorizations: ' . print_r($authorizations, true));
-            
-            if (!isset($authorizations[$code])) {
-                // error_log('Peace Protocol REST: Authorization code not found');
+            $site = peaceprotocol_normalize_url($request->get_param('site'));
+            $stored = peaceprotocol_consume_authorization_code($code, $site);
+            if (!$stored) {
                 return new WP_Error('invalid_code', 'Invalid authorization code', ['status' => 403]);
             }
-            
-            $auth_data = $authorizations[$code];
-            // error_log('Peace Protocol REST: Authorization data: ' . print_r($auth_data, true));
-            
-            if ($auth_data['used'] || $auth_data['expires'] < time()) {
-                // error_log('Peace Protocol REST: Authorization code expired or already used');
-                // Remove expired/used authorization
-                unset($authorizations[$code]);
-                update_option('peaceprotocol_authorizations', $authorizations);
-                return new WP_Error('invalid_code', 'Authorization code expired or already used', ['status' => 403]);
-            }
-            
-            // Mark authorization as used
-            $authorizations[$code]['used'] = true;
-            update_option('peaceprotocol_authorizations', $authorizations);
-            
-            // Generate a token for the requesting site
-            $token = peaceprotocol_generate_secure_token(32);
-            
-            // error_log('Peace Protocol REST: Generated token: ' . $token . ' for site: ' . $site);
-            
+
+            $token = peaceprotocol_issue_federated_token($site);
             return new WP_REST_Response(['success' => true, 'token' => $token], 200);
         },
         'permission_callback' => function() {
@@ -1514,56 +1258,9 @@ add_action('rest_api_init', function () {
     // POST /wp-json/peace-protocol/v1/send-peace
     register_rest_route('peace-protocol/v1', '/send-peace', [
         'methods' => 'POST',
-        'callback' => function ($request) {
-            // error_log('Peace Protocol REST: send-peace called');
-            // error_log('Peace Protocol REST: Request parameters: ' . print_r($request->get_params(), true));
-            
-            $target_site = sanitize_url($request->get_param('target_site'));
-            $message = sanitize_textarea_field($request->get_param('message'));
-            $authorization_code = sanitize_text_field($request->get_param('authorization_code'));
-            $federated_site = sanitize_url($request->get_param('federated_site'));
-            
-            // error_log('Peace Protocol REST: Target site: ' . $target_site);
-            // error_log('Peace Protocol REST: Federated site: ' . $federated_site);
-            // error_log('Peace Protocol REST: Authorization code: ' . $authorization_code);
-            
-            // Since siteA authenticated and provided this authorization code,
-            // we can trust that siteA is authorized to send peace on behalf of the user.
-            // The authorization code serves as proof of authentication.
-            // error_log('Peace Protocol REST: Trusting authorization code from federated site: ' . $federated_site);
-            
-            // Send peace directly to the target site using our own token
-            $tokens = get_option('peaceprotocol_tokens', array());
-            $active_token = is_array($tokens) && count($tokens) ? $tokens[0] : '';
-            
-            if (!$active_token) {
-                // error_log('Peace Protocol REST: No active token available');
-                return new WP_Error('no_token', 'No active token available', array('status' => 500));
-            }
-            
-            $identity = array(
-                'site_url' => $federated_site,
-                'token' => $active_token
-            );
-            
-            // error_log('Peace Protocol REST: Sending peace to target site: ' . $target_site);
-            // error_log('Peace Protocol REST: Using identity: ' . print_r($identity, true));
-            
-            $result = peaceprotocol_send_peace_to_site($target_site, $message, $identity);
-            // error_log('Peace Protocol REST: Send result: ' . print_r($result, true));
-            
-            if (is_wp_error($result)) {
-                // error_log('Peace Protocol REST: Send error: ' . $result->get_error_message());
-                return $result;
-            }
-            
-            // error_log('Peace Protocol REST: Peace sent successfully');
-            return new WP_REST_Response(array('message' => 'Peace sent successfully'), 200);
-        },
+        'callback' => 'peaceprotocol_rest_send_peace',
         'permission_callback' => function() {
-            // This endpoint is intentionally public for cross-site peace protocol federation
-            // Security is handled via authorization code validation in the callback function
-            return true;
+            return (bool) peaceprotocol_sender_identity();
         },
     ]);
     // POST /wp-json/peace-protocol/v1/validate-authorization
@@ -1573,39 +1270,7 @@ add_action('rest_api_init', function () {
             // error_log('Peace Protocol REST: validate-authorization called');
             // error_log('Peace Protocol REST: Request parameters: ' . print_r($request->get_params(), true));
             
-            $authorization_code = sanitize_text_field($request->get_param('authorization_code'));
-            
-            // error_log('Peace Protocol REST: Validating authorization code: ' . $authorization_code);
-            
-            // Validate authorization code
-            $authorizations = get_option('peaceprotocol_authorizations', array());
-            // error_log('Peace Protocol REST: Available authorizations: ' . print_r($authorizations, true));
-            
-            if (!isset($authorizations[$authorization_code])) {
-                // error_log('Peace Protocol REST: Authorization code not found');
-                return new WP_Error('invalid_authorization', 'Invalid authorization code', array('status' => 403));
-            }
-            
-            $auth_data = $authorizations[$authorization_code];
-            // error_log('Peace Protocol REST: Authorization data: ' . print_r($auth_data, true));
-            
-            if ($auth_data['used'] || $auth_data['expires'] < time()) {
-                // error_log('Peace Protocol REST: Authorization code expired or already used');
-                // Remove expired/used authorization
-                unset($authorizations[$authorization_code]);
-                update_option('peaceprotocol_authorizations', $authorizations);
-                return new WP_Error('invalid_authorization', 'Authorization code expired or already used', array('status' => 403));
-            }
-            
-            // Mark authorization as used
-            $authorizations[$authorization_code]['used'] = true;
-            update_option('peaceprotocol_authorizations', $authorizations);
-            
-            // error_log('Peace Protocol REST: Authorization code validated successfully');
-            return new WP_REST_Response(array(
-                'valid' => true,
-                'site_url' => $auth_data['site_url']
-            ), 200);
+            return new WP_Error('invalid_authorization', 'Authorization codes must be exchanged', array('status' => 403));
         },
         'permission_callback' => function() {
             // This endpoint is intentionally public for cross-site peace protocol federation
@@ -1619,62 +1284,98 @@ add_action('rest_api_init', function () {
 add_action('wp_ajax_peaceprotocol_send_peace', 'peaceprotocol_ajax_send_peace');
 add_action('wp_ajax_nopriv_peaceprotocol_send_peace', 'peaceprotocol_ajax_send_peace');
 
-function peaceprotocol_ajax_send_peace() {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses authorization code authentication
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
-    // error_log('Peace Protocol AJAX: send_peace called');
-    // error_log('Peace Protocol AJAX: POST data: ' . print_r($_POST, true));
-    
-    if (!isset($_POST['target_site']) || !isset($_POST['message']) || !isset($_POST['authorization_code']) || !isset($_POST['federated_site'])) {
-        wp_send_json_error('Missing required fields');
+function peaceprotocol_sender_identity() {
+    if (!is_user_logged_in()) {
+        return false;
     }
-    
-    $target_site = sanitize_url(wp_unslash($_POST['target_site']));
-    $message = sanitize_textarea_field(wp_unslash($_POST['message']));
-    $authorization_code = sanitize_text_field(wp_unslash($_POST['authorization_code']));
-    $federated_site = sanitize_url(wp_unslash($_POST['federated_site']));
-    
-    // error_log('Peace Protocol AJAX: Target site: ' . $target_site);
-    // error_log('Peace Protocol AJAX: Federated site: ' . $federated_site);
-    // error_log('Peace Protocol AJAX: Authorization code: ' . $authorization_code);
-    
-    // Since siteA authenticated and provided this authorization code,
-    // we can trust that siteA is authorized to send peace on behalf of the user.
-    // The authorization code serves as proof of authentication.
-    // error_log('Peace Protocol AJAX: Trusting authorization code from federated site: ' . $federated_site);
-    
-    // Send peace directly to the target site using our own token
-    $tokens = get_option('peaceprotocol_tokens', array());
-    $active_token = is_array($tokens) && count($tokens) ? $tokens[0] : '';
-    
-    if (!$active_token) {
-        // error_log('Peace Protocol AJAX: No active token available');
-        wp_send_json_error('No active token available');
+    if (function_exists('peaceprotocol_is_user_banned') && peaceprotocol_is_user_banned()) {
+        return false;
     }
-    
-    $identity = array(
-        'site_url' => $federated_site,
-        'token' => $active_token
-    );
-    
-    // error_log('Peace Protocol AJAX: Sending peace to target site: ' . $target_site);
-    // error_log('Peace Protocol AJAX: Using identity: ' . print_r($identity, true));
-    
-                $result = peaceprotocol_send_peace_to_site($target_site, $message, $identity);
-    // error_log('Peace Protocol AJAX: Send result: ' . print_r($result, true));
-    
-    if (is_wp_error($result)) {
-        // error_log('Peace Protocol AJAX: Send error: ' . $result->get_error_message());
-        wp_send_json_error($result->get_error_message());
+
+    $user = wp_get_current_user();
+    if (in_array('federated_peer', (array) $user->roles, true) && !user_can($user, 'manage_options')) {
+        $site = get_user_meta($user->ID, 'federated_site', true);
+        return $site ? array('site_url' => $site, 'token' => '') : false;
     }
-    
-    wp_send_json_success('Peace sent successfully');
+
+    if (current_user_can('manage_options')) {
+        $tokens = get_option('peaceprotocol_tokens', array());
+        $token = is_array($tokens) && !empty($tokens[0]) ? $tokens[0] : '';
+        return array(
+            'site_url' => peaceprotocol_current_profile_url(),
+            'token' => $token,
+        );
+    }
+
+    return false;
 }
+
+function peaceprotocol_limit_peace_message($message) {
+    $message = sanitize_textarea_field((string) $message);
+    if (function_exists('mb_substr')) {
+        return mb_substr($message, 0, 50);
+    }
+    return substr($message, 0, 50);
+}
+
+function peaceprotocol_store_peace_log($from_site, $message) {
+    return wp_insert_post(array(
+        'post_type' => 'peaceprotocol_log',
+        'post_title' => 'Peace from ' . $from_site,
+        'post_content' => $message,
+        'post_status' => 'publish',
+        'meta_input' => array(
+            'from_site' => $from_site,
+            'note' => $message,
+        ),
+    ));
+}
+
+function peaceprotocol_rest_send_peace($request) {
+    $identity = peaceprotocol_sender_identity();
+    if (!$identity) {
+        return new WP_Error('forbidden', 'Authentication required', array('status' => 403));
+    }
+
+    $message = peaceprotocol_limit_peace_message($request->get_param('message'));
+
+    $log_id = peaceprotocol_store_peace_log($identity['site_url'], $message);
+    if (is_wp_error($log_id)) {
+        return new WP_Error('save_failed', 'Failed to save peace log', array('status' => 500));
+    }
+
+    return new WP_REST_Response(array('message' => 'Peace sent successfully', 'log_id' => $log_id), 200);
+}
+
+function peaceprotocol_ajax_send_peace() {
+    $nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+    if (!$nonce && isset($_POST['_wpnonce'])) {
+        $nonce = sanitize_text_field(wp_unslash($_POST['_wpnonce']));
+    }
+    if (!wp_verify_nonce($nonce, 'peaceprotocol_send_peace') && !wp_verify_nonce($nonce, 'wp_rest')) {
+        wp_send_json_error('Invalid nonce', 403);
+    }
+
+    $identity = peaceprotocol_sender_identity();
+    if (!$identity) {
+        wp_send_json_error('Authentication required', 403);
+    }
+
+    $message = isset($_POST['message']) ? peaceprotocol_limit_peace_message(wp_unslash($_POST['message'])) : '';
+    $log_id = peaceprotocol_store_peace_log($identity['site_url'], $message);
+    if (is_wp_error($log_id)) {
+        wp_send_json_error('Failed to save peace log');
+    }
+
+    wp_send_json_success(array('log_id' => $log_id));
+}
+
 
 add_action('wp_ajax_peaceprotocol_generate_code', 'peaceprotocol_ajax_generate_code');
 add_action('wp_ajax_nopriv_peaceprotocol_generate_code', 'peaceprotocol_ajax_generate_code');
 
 function peaceprotocol_ajax_generate_code() {
+    wp_send_json_error('Use the Peace Protocol login flow.', 403);
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // error_log('Peace Protocol AJAX: generate_code called');
@@ -1685,16 +1386,10 @@ function peaceprotocol_ajax_generate_code() {
     }
     
     $token = sanitize_text_field(wp_unslash($_POST['token']));
-    // error_log('Peace Protocol AJAX: Token for code generation: ' . $token);
-    
-    // Validate token
-    $identity = peaceprotocol_validate_token($token);
-    // error_log('Peace Protocol AJAX: Token validation for code: ' . print_r($identity, true));
-    
-    if (!$identity) {
-        // error_log('Peace Protocol AJAX: Token validation failed for code generation');
+    if (!peaceprotocol_site_token_matches($token)) {
         wp_die('Invalid token', 403);
     }
+    $identity = array('site_url' => peaceprotocol_current_profile_url());
     
     // Generate one-time code
     $code = peaceprotocol_generate_secure_token(32);
@@ -1716,6 +1411,7 @@ add_action('wp_ajax_peaceprotocol_exchange_code', 'peaceprotocol_ajax_exchange_c
 add_action('wp_ajax_nopriv_peaceprotocol_exchange_code', 'peaceprotocol_ajax_exchange_code');
 
 function peaceprotocol_ajax_exchange_code() {
+    wp_send_json_error('Use the Peace Protocol login flow.', 403);
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // error_log('Peace Protocol AJAX: exchange_code called');
@@ -1783,10 +1479,10 @@ function peaceprotocol_validate_token($token) {
         $active_token = $tokens[0];
         // error_log('Peace Protocol: Comparing against active token: ' . substr($active_token, 0, 8) . '... vs ' . substr($token, 0, 8) . '...');
         
-        if ($active_token === $token) {
+        if (strlen((string) $active_token) === strlen((string) $token) && hash_equals((string) $active_token, (string) $token)) {
             // error_log('Peace Protocol: Token matches active token');
             return array(
-                'site_url' => get_site_url(),
+                'site_url' => peaceprotocol_current_profile_url(),
                 'token' => $token
             );
         }
@@ -1797,7 +1493,7 @@ function peaceprotocol_validate_token($token) {
     // error_log('Peace Protocol: Federated identities: ' . print_r($federated_identities, true));
     
     foreach ($federated_identities as $identity) {
-        if ($identity['token'] === $token) {
+        if (!empty($identity['token']) && strlen((string) $identity['token']) === strlen((string) $token) && hash_equals((string) $identity['token'], (string) $token)) {
             // error_log('Peace Protocol: Token found in federated identities: ' . print_r($identity, true));
             
             if ($identity['expires'] < time()) {
@@ -1826,6 +1522,7 @@ add_action('wp_ajax_peaceprotocol_validate_token', 'peaceprotocol_ajax_validate_
 add_action('wp_ajax_nopriv_peaceprotocol_validate_token', 'peaceprotocol_ajax_validate_token');
 
 function peaceprotocol_ajax_validate_token() {
+    wp_send_json_error('Not available', 404);
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // Prevent any output before our response
@@ -1861,9 +1558,7 @@ add_action('wp_ajax_peaceprotocol_federated_login', 'peaceprotocol_ajax_federate
 add_action('wp_ajax_nopriv_peaceprotocol_federated_login', 'peaceprotocol_ajax_federated_login');
 
 function peaceprotocol_ajax_federated_login() {
-    // error_log('Peace Protocol AJAX: federated_login called');
-    // error_log('Peace Protocol AJAX: POST data: ' . print_r($_POST, true));
-    
+    wp_send_json_error('Use the Peace Protocol login flow.', 403);
     if (!isset($_POST['auth_code']) || !isset($_POST['federated_site']) || !isset($_POST['state']) || !isset($_POST['nonce'])) {
         wp_send_json_error('Missing required fields');
     }
@@ -1923,8 +1618,6 @@ function peaceprotocol_ajax_federated_login() {
     }
 }
 
-add_action('wp_ajax_peaceprotocol_debug_log', 'peaceprotocol_ajax_debug_log');
-add_action('wp_ajax_nopriv_peaceprotocol_debug_log', 'peaceprotocol_ajax_debug_log');
 
 // IndieAuth AJAX handlers
 
@@ -1933,8 +1626,6 @@ add_action('wp_ajax_peaceprotocol_indieauth_callback', 'peaceprotocol_indieauth_
 add_action('wp_ajax_nopriv_peaceprotocol_indieauth_callback', 'peaceprotocol_indieauth_callback_handler');
 
 // Test endpoint to check IndieAuth plugin status
-add_action('wp_ajax_peaceprotocol_indieauth_test', 'peaceprotocol_indieauth_test_handler');
-add_action('wp_ajax_nopriv_peaceprotocol_indieauth_test', 'peaceprotocol_indieauth_test_handler');
 
 // Add IndieAuth token exchange handler
 add_action('wp_ajax_peaceprotocol_indieauth_token', 'peaceprotocol_indieauth_token_handler');
@@ -1942,7 +1633,6 @@ add_action('wp_ajax_nopriv_peaceprotocol_indieauth_token', 'peaceprotocol_indiea
 
 // Add IndieAuth token refresh handler
 add_action('wp_ajax_peaceprotocol_refresh_indieauth_token', 'peaceprotocol_refresh_indieauth_token_handler');
-add_action('wp_ajax_nopriv_peaceprotocol_refresh_indieauth_token', 'peaceprotocol_refresh_indieauth_token_handler');
 
 // Add IndieAuth discovery handler (server-side to avoid CORS) - moved to after function definition
 
@@ -2005,7 +1695,7 @@ function peaceprotocol_send_peace_to_site($target_site, $message, $identity) {
     
     // Try REST API first
     $rest_url = $target_site . '/wp-json/peace-protocol/v1/receive';
-    $rest_response = wp_remote_post($rest_url, array(
+    $rest_response = peaceprotocol_safe_remote_post($rest_url, array(
         'headers' => array('Content-Type' => 'application/json'),
         'body' => json_encode(array(
             'target_site' => $target_site,
@@ -2034,7 +1724,7 @@ function peaceprotocol_send_peace_to_site($target_site, $message, $identity) {
     // For cross-site requests, we need to construct the AJAX URL manually
     // Use our helper function to get the correct admin-ajax.php path
     $ajax_url = peaceprotocol_get_admin_ajax_url($target_site);
-    $ajax_response = wp_remote_post($ajax_url, array(
+    $ajax_response = peaceprotocol_safe_remote_post($ajax_url, array(
         'headers' => array('Content-Type' => 'application/x-www-form-urlencoded'),
         'body' => http_build_query(array(
             'action' => 'peaceprotocol_receive_peace',
@@ -2068,18 +1758,22 @@ function peaceprotocol_send_peace_to_site($target_site, $message, $identity) {
 
 // Function to subscribe this site to a feed
 function peaceprotocol_subscribe_to_feed($feed_url) {
-    // error_log('Peace Protocol: Subscribing to feed: ' . $feed_url);
-    
-    // Get current subscriptions - use the option that the admin page reads from
-    $subscriptions = get_option('peaceprotocol_feeds', array());
-    
-    // Check if already subscribed
-    if (in_array($feed_url, $subscriptions)) {
-        // error_log('Peace Protocol: Already subscribed to feed: ' . $feed_url);
-        return true;
+    $feed_url = esc_url_raw(trim((string) $feed_url));
+    if (!$feed_url || !peaceprotocol_is_safe_remote_url($feed_url)) {
+        return false;
     }
-    
-    // Add to subscriptions
+
+    $subscriptions = get_option('peaceprotocol_feeds', array());
+    if (!is_array($subscriptions)) {
+        $subscriptions = array();
+    }
+
+    foreach ($subscriptions as $existing) {
+        if (untrailingslashit((string) $existing) === untrailingslashit($feed_url)) {
+            return true;
+        }
+    }
+
     $subscriptions[] = $feed_url;
     update_option('peaceprotocol_feeds', $subscriptions);
     
@@ -2093,11 +1787,7 @@ add_action('wp_ajax_peaceprotocol_test', 'peaceprotocol_ajax_test');
 add_action('wp_ajax_nopriv_peaceprotocol_test', 'peaceprotocol_ajax_test');
 
 function peaceprotocol_ajax_test() {
-    if (ob_get_level()) {
-        ob_clean();
-    }
-    // error_log('Peace Protocol: Test AJAX handler called');
-    wp_send_json_success('AJAX is working');
+    wp_send_json_error('Not available', 404);
 }
 
 // AJAX handler for completing authorization (both logged-in and non-logged-in)
@@ -2105,6 +1795,7 @@ add_action('wp_ajax_peaceprotocol_complete_auth', 'peaceprotocol_ajax_complete_a
 add_action('wp_ajax_nopriv_peaceprotocol_complete_auth', 'peaceprotocol_ajax_complete_auth');
 
 function peaceprotocol_ajax_complete_auth() {
+    wp_send_json_error('Authorization requires admin consent', 403);
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Cross-site endpoint uses token-based authentication
     // Prevent any output before our response
@@ -2129,10 +1820,8 @@ function peaceprotocol_ajax_complete_auth() {
         // If not logged in, check if they have a valid token
         if (!$user_authorized && isset($_POST['token'])) {
             $token = sanitize_text_field(wp_unslash($_POST['token']));
-            $identity = peaceprotocol_validate_token($token);
-            if ($identity) {
+            if (peaceprotocol_site_token_matches($token)) {
                 $token_authorized = true;
-                // error_log('Peace Protocol: User authorized via token validation');
             }
         }
         
@@ -2141,51 +1830,32 @@ function peaceprotocol_ajax_complete_auth() {
             wp_send_json_error('Not authorized');
         }
         
-        // Get return_site and state from the request
-        $return_site = isset($_POST['return_site']) ? esc_url_raw(wp_unslash($_POST['return_site'])) : '';
+        $return_site = isset($_POST['return_site']) ? peaceprotocol_normalize_url(wp_unslash($_POST['return_site'])) : '';
         $state = isset($_POST['state']) ? sanitize_text_field(wp_unslash($_POST['state'])) : '';
-        
-        // error_log('Peace Protocol: Return site: ' . $return_site . ', State: ' . $state);
-        
-        if (!$return_site || !$state) {
-            // error_log('Peace Protocol: Missing return_site or state');
+
+        if (!$return_site || !$state || !peaceprotocol_is_safe_remote_url($return_site)) {
             wp_send_json_error('Missing return site or state');
         }
-        
-        // error_log('Peace Protocol: User authorized, generating auth code');
-        
-        // Generate authorization code
-        $auth_code = peaceprotocol_generate_secure_token(32);
-        $expires = time() + 300; // 5 minutes
-        
-        // error_log('Peace Protocol: Generated auth code: ' . $auth_code . ' (length: ' . strlen($auth_code) . ')');
-        
-        // Store authorization code
-        $authorizations = get_option('peaceprotocol_authorizations', array());
-        // error_log('Peace Protocol: Current authorizations before adding: ' . print_r($authorizations, true));
-        
-        $authorizations[$auth_code] = array(
-            'site_url' => get_site_url(),
-            'return_site' => $return_site,
-            'expires' => $expires,
-            'used' => false
-        );
-        
-        $update_result = update_option('peaceprotocol_authorizations', $authorizations);
-        // error_log('Peace Protocol: Authorization code storage result: ' . ($update_result ? 'success' : 'failed'));
-        // error_log('Peace Protocol: Authorizations after adding: ' . print_r($authorizations, true));
-        
-        // Subscribe to the return site's feed
-        $subscribe_result = peaceprotocol_subscribe_to_feed($return_site);
-        // error_log('Peace Protocol: Subscribe to feed result: ' . ($subscribe_result ? 'success' : 'failed'));
-        
-        // Build redirect URL with the original return_site and state
-        $redirect_url = $return_site;
-        $separator = strpos($return_site, '?') !== false ? '&' : '?';
-        $redirect_url .= $separator . 'peace_authorization_code=' . $auth_code . '&peace_federated_site=' . get_site_url() . '&peace_federated_state=' . $state;
-        
-        // error_log('Peace Protocol: Redirect URL: ' . $redirect_url);
-        
+
+        if ($user_authorized) {
+            $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+            if (!wp_verify_nonce($nonce, 'peaceprotocol_indieauth') && !wp_verify_nonce($nonce, 'peaceprotocol_peace_consent')) {
+                wp_send_json_error('Security check failed', 403);
+            }
+        }
+
+        $GLOBALS['peaceprotocol_redirect_host'] = peaceprotocol_url_host($return_site);
+        $auth_code = peaceprotocol_store_authorization_code($return_site, $state);
+        $redirect_url = add_query_arg(array(
+            'peace_authorization_code' => $auth_code,
+            'peace_federated_site' => peaceprotocol_current_profile_url(),
+            'peace_federated_state' => $state,
+        ), $return_site);
+        $redirect_url = wp_validate_redirect($redirect_url, false);
+        if (!$redirect_url) {
+            wp_send_json_error('Invalid return site');
+        }
+
         $response_data = array('redirect_url' => $redirect_url);
         // error_log('Peace Protocol: Sending response: ' . print_r($response_data, true));
         // error_log('Peace Protocol: Response data type: ' . gettype($response_data));
@@ -2209,54 +1879,39 @@ add_action('wp_ajax_peaceprotocol_complete_indieauth_auth', 'peaceprotocol_ajax_
 add_action('wp_ajax_nopriv_peaceprotocol_complete_indieauth_auth', 'peaceprotocol_ajax_complete_indieauth_auth');
 
 function peaceprotocol_ajax_complete_indieauth_auth() {
-    // Prevent any output before our response
+    wp_send_json_error('Authorization requires admin consent', 403);
     if (ob_get_level()) {
         ob_clean();
     }
-    
+
     try {
-        // Check if user is logged in (should be logged in from IndieAuth)
-        if (!is_user_logged_in()) {
-            wp_send_json_error('Not logged in');
+        if (!is_user_logged_in() || !current_user_can('manage_options')) {
+            wp_send_json_error('Not authorized', 403);
+        }
+        $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'peaceprotocol_indieauth') && !wp_verify_nonce($nonce, 'peaceprotocol_indieauth_consent')) {
+            wp_send_json_error('Security check failed', 403);
         }
         
         // Get target_site and state from the request
-        $target_site = isset($_POST['target_site']) ? esc_url_raw(wp_unslash($_POST['target_site'])) : '';
+        $target_site = isset($_POST['target_site']) ? peaceprotocol_normalize_url(wp_unslash($_POST['target_site'])) : '';
         $state = isset($_POST['state']) ? sanitize_text_field(wp_unslash($_POST['state'])) : '';
-        
-        if (!$target_site || !$state) {
+
+        if (!$target_site || !$state || !peaceprotocol_is_safe_remote_url($target_site)) {
             wp_send_json_error('Missing target site or state');
         }
-        
-        // Get the current user
-        $user = wp_get_current_user();
-        if (!$user) {
-            wp_send_json_error('No current user');
+
+        $GLOBALS['peaceprotocol_redirect_host'] = peaceprotocol_url_host($target_site);
+        $auth_code = peaceprotocol_store_authorization_code($target_site, $state);
+        $redirect_url = add_query_arg(array(
+            'peace_authorization_code' => $auth_code,
+            'peace_federated_site' => peaceprotocol_current_profile_url(),
+            'peace_federated_state' => $state,
+        ), $target_site);
+        $redirect_url = wp_validate_redirect($redirect_url, false);
+        if (!$redirect_url) {
+            wp_send_json_error('Invalid return site');
         }
-        
-        // Generate authorization code
-        $auth_code = peaceprotocol_generate_secure_token(32);
-        $expires = time() + 300; // 5 minutes
-        
-        // Store authorization code
-        $authorizations = get_option('peaceprotocol_authorizations', array());
-        $authorizations[$auth_code] = array(
-            'site_url' => get_site_url(),
-            'return_site' => $target_site,
-            'expires' => $expires,
-            'used' => false,
-            'auth_type' => 'indieauth',
-            'user_id' => $user->ID
-        );
-        update_option('peaceprotocol_authorizations', $authorizations);
-        
-        // Subscribe to the target site's feed
-        peaceprotocol_subscribe_to_feed($target_site);
-        
-        // Build redirect URL with the authorization code
-        $redirect_url = $target_site;
-        $separator = strpos($target_site, '?') !== false ? '&' : '?';
-        $redirect_url .= $separator . 'peace_authorization_code=' . $auth_code . '&peace_federated_site=' . get_site_url() . '&peace_federated_state=' . $state;
         
         $response_data = array('redirect_url' => $redirect_url);
         wp_send_json_success($response_data);
@@ -2270,6 +1925,7 @@ function peaceprotocol_ajax_complete_indieauth_auth() {
 
 // Handle federated authorization code return on page load
 add_action('template_redirect', function() {
+    return;
     // error_log('Peace Protocol: template_redirect hook called');
     // error_log('Peace Protocol: Current URL: ' . esc_html($_SERVER['REQUEST_URI'] ?? ''));
     // error_log('Peace Protocol: Full URL: ' . (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http') . '://' . esc_html($_SERVER['HTTP_HOST'] ?? '') . esc_html($_SERVER['REQUEST_URI'] ?? ''));
@@ -2386,6 +2042,7 @@ add_action('template_redirect', function() {
 
 // Check for session flag to show peace modal after federated login
 add_action('wp_footer', function() {
+    return;
     // Check if session is already started to avoid headers already sent error
     if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
         session_start();
@@ -2477,10 +2134,10 @@ function peaceprotocol_exchange_auth_code_for_token($auth_code, $federated_site)
     // error_log('Peace Protocol: Exchanging auth code for token - code: ' . $auth_code . ', site: ' . $federated_site);
     
     // Make a request to the federated site to exchange the auth code for a token
-    $response = wp_remote_post($federated_site . '/wp-json/peace-protocol/v1/federated-exchange', array(
+    $response = peaceprotocol_safe_remote_post($federated_site . '/wp-json/peace-protocol/v1/federated-exchange', array(
         'body' => array(
             'code' => $auth_code,
-            'site' => get_site_url()
+            'site' => peaceprotocol_current_profile_url()
         ),
         'timeout' => 30
     ));
@@ -2509,98 +2166,10 @@ function peaceprotocol_exchange_auth_code_for_token($auth_code, $federated_site)
 
 // Function to create or get a federated user
 function peaceprotocol_create_or_get_federated_user($federated_site, $token) {
-    // error_log('Peace Protocol: create_or_get_federated_user called for site: ' . $federated_site . ', token: ' . substr($token, 0, 8) . '...');
-    
-    // Check if this is an IndieAuth user by looking at the authorization data
-    $authorizations = get_option('peaceprotocol_authorizations', array());
-    $is_indieauth_user = false;
-    $indieauth_user_id = null;
-    
-    foreach ($authorizations as $auth_code => $auth_data) {
-        if ($auth_data['site_url'] === $federated_site && 
-            isset($auth_data['auth_type']) && 
-            $auth_data['auth_type'] === 'indieauth' &&
-            isset($auth_data['user_id'])) {
-            $is_indieauth_user = true;
-            $indieauth_user_id = $auth_data['user_id'];
-            break;
-        }
+    $user = peaceprotocol_get_or_create_site_user($federated_site);
+    if ($user && $token) {
+        update_user_meta($user->ID, 'federated_token', $token);
     }
-    
-    // If this is an IndieAuth user, get the user directly
-    if ($is_indieauth_user && $indieauth_user_id) {
-        $user = get_user_by('ID', $indieauth_user_id);
-        if ($user) {
-            // Log in the IndieAuth user
-            wp_set_current_user($user->ID);
-            wp_set_auth_cookie($user->ID);
-            return $user;
-        }
-    }
-    
-    // First, check if a federated user already exists for this site
-    $existing_users = get_users(array(
-        'meta_key' => 'federated_site',
-        'meta_value' => $federated_site,
-        'number' => 1
-    ));
-    
-    if (!empty($existing_users)) {
-        $existing_user = $existing_users[0];
-        // error_log('Peace Protocol: Found existing federated user for site: ' . $federated_site . ' - username: ' . $existing_user->user_login);
-        
-        // Update the token in case it changed
-        update_user_meta($existing_user->ID, 'federated_token', $token);
-        
-        // Log in the existing user
-        wp_set_current_user($existing_user->ID);
-        wp_set_auth_cookie($existing_user->ID);
-        
-        return $existing_user;
-    }
-    
-    // No existing user found, create a new one
-    // error_log('Peace Protocol: No existing federated user found for site: ' . $federated_site . ', creating new user');
-    
-    // Extract domain name for cleaner username
-    $parsed_url = wp_parse_url($federated_site);
-    $domain = $parsed_url['host'];
-    $clean_domain = preg_replace('/[^a-zA-Z0-9]/', '', $domain); // Remove non-alphanumeric chars
-    
-    // Try the clean domain name first
-    $username = $clean_domain;
-    
-    // Check if username is available, if not, try with peace_ prefix
-    if (username_exists($username)) {
-        $username = 'peace_' . $clean_domain;
-        // error_log('Peace Protocol: Clean domain username taken, using peace_ prefix: ' . $username);
-    }
-    
-    // Create new federated user
-    $email = $username . '@' . $domain;
-    $display_name = 'Federated User from ' . $domain;
-    
-    // error_log('Peace Protocol: Creating new federated user - username: ' . $username . ', email: ' . $email);
-    
-    $user_id = wp_create_user($username, wp_generate_password(), $email);
-    if (is_wp_error($user_id)) {
-        // error_log('Peace Protocol: Failed to create federated user: ' . $user_id->get_error_message());
-        return false;
-    }
-    
-    // Set user role and metadata
-    $user = new WP_User($user_id);
-    $user->set_role('federated_peer');
-    update_user_meta($user_id, 'federated_site', $federated_site);
-    update_user_meta($user_id, 'federated_token', $token);
-    update_user_meta($user_id, 'display_name', $display_name);
-    
-    // error_log('Peace Protocol: Federated user created successfully: ' . $user->user_login);
-    
-    // Log in the new user
-    wp_set_current_user($user_id);
-    wp_set_auth_cookie($user_id);
-    
     return $user;
 }
 
@@ -2645,7 +2214,7 @@ function peaceprotocol_get_indieauth_endpoint($type, $site_url = null) {
 
 // IndieAuth callback handler - now handled in template_redirect like regular Peace Protocol
 function peaceprotocol_indieauth_callback_handler() {
-    // This function is kept for compatibility but the actual handling is done in template_redirect
+    wp_send_json_error('Use the IndieAuth callback.', 400);
 }
 
 // Exchange IndieAuth authorization code for profile
@@ -2657,7 +2226,7 @@ function peaceprotocol_indieauth_exchange_code($code, $auth_request, $target_sit
     $code_verifier = $auth_request['code_verifier'] ?? null;
     
     // Make POST request to our token endpoint
-    $response = wp_remote_post($token_endpoint, array(
+    $response = peaceprotocol_safe_remote_post($token_endpoint, array(
         'body' => array(
             'grant_type' => 'authorization_code',
             'code' => $code,
@@ -2717,6 +2286,14 @@ function peaceprotocol_indieauth_test_handler() {
 
 // Create or get IndieAuth federated user
 function peaceprotocol_create_or_get_indieauth_user($profile_url, $profile_data) {
+    $display = '';
+    if (is_array($profile_data) && !empty($profile_data['profile']['name'])) {
+        $display = sanitize_text_field($profile_data['profile']['name']);
+    }
+    return peaceprotocol_get_or_create_site_user($profile_url, $display);
+}
+
+function peaceprotocol_create_or_get_indieauth_user_legacy($profile_url, $profile_data) {
     // Parse domain from profile URL
     $parsed_url = wp_parse_url($profile_url);
     if (!$parsed_url || !isset($parsed_url['host'])) {
@@ -2910,6 +2487,7 @@ function peaceprotocol_cleanup_expired_indieauth_requests() {
 
 // IndieAuth token exchange handler
 function peaceprotocol_indieauth_token_handler() {
+    wp_send_json_error('Use the IndieAuth callback.', 400);
     $code = sanitize_text_field($_POST['code'] ?? '');
     $code_verifier = sanitize_text_field($_POST['code_verifier'] ?? '');
     $state = sanitize_text_field($_POST['state'] ?? '');
@@ -2999,7 +2577,7 @@ function peaceprotocol_indieauth_token_handler() {
         if ($parsed_client_id && isset($parsed_client_id['host'])) {
             $host = $parsed_client_id['host'];
             if ($host !== '127.0.0.1' && $host !== 'localhost' && $host !== '[::1]') {
-                $client_response = wp_remote_get($client_id_url, array(
+                $client_response = peaceprotocol_safe_remote_get($client_id_url, array(
                     'timeout' => 30,
                     'headers' => array(
                         'Accept' => 'application/json,text/html'
@@ -3018,7 +2596,7 @@ function peaceprotocol_indieauth_token_handler() {
         }
         
         // Make the token exchange request
-        $response = wp_remote_post($token_endpoint, array(
+        $response = peaceprotocol_safe_remote_post($token_endpoint, array(
             'body' => array(
                 'grant_type' => 'authorization_code',
                 'code' => $code,
@@ -3158,7 +2736,7 @@ function peaceprotocol_refresh_indieauth_token($user_id, $metadata = null) {
     }
     
     // Make refresh request
-    $response = wp_remote_post($token_endpoint, array(
+    $response = peaceprotocol_safe_remote_post($token_endpoint, array(
         'body' => array(
             'grant_type' => 'refresh_token',
             'refresh_token' => $refresh_token,
@@ -3218,7 +2796,7 @@ function peaceprotocol_introspect_indieauth_token($access_token, $metadata = nul
     }
     
     // Make introspection request
-    $response = wp_remote_post($introspection_endpoint, array(
+    $response = peaceprotocol_safe_remote_post($introspection_endpoint, array(
         'body' => array(
             'token' => $access_token
         ),
@@ -3256,7 +2834,7 @@ function peaceprotocol_fetch_indieauth_userinfo($access_token, $metadata = null)
     }
     
     // Make userinfo request
-    $response = wp_remote_get($userinfo_endpoint, array(
+    $response = peaceprotocol_safe_remote_get($userinfo_endpoint, array(
         'headers' => array(
             'Authorization' => 'Bearer ' . $access_token,
             'Accept' => 'application/json'
@@ -3282,60 +2860,28 @@ function peaceprotocol_fetch_indieauth_userinfo($access_token, $metadata = null)
 
 // AJAX handler for IndieAuth discovery (server-side to avoid CORS)
 function peaceprotocol_discover_indieauth_handler() {
-    error_log("Peace Protocol: IndieAuth discovery handler called");
-    
-    try {
-        // Verify nonce for security
-        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'peaceprotocol_indieauth')) {
-            error_log("Peace Protocol: Invalid nonce in IndieAuth discovery request");
-            wp_send_json_error('Invalid nonce');
-            return;
-        }
-        
-        // Simple test first
-        if (!isset($_POST['url'])) {
-            error_log("Peace Protocol: No URL in POST data");
-            wp_send_json_error('No URL provided');
-            return;
-        }
-        
-        $url = sanitize_text_field($_POST['url']);
-        error_log("Peace Protocol: IndieAuth discovery requested for URL: {$url}");
-        
-        if (!$url) {
-            error_log("Peace Protocol: Empty URL provided for IndieAuth discovery");
-            wp_send_json_error('No URL provided');
-            return;
-        }
-        
-        // Validate URL
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
-            error_log("Peace Protocol: Invalid URL format for IndieAuth discovery: {$url}");
-            wp_send_json_error('Invalid URL format');
-            return;
-        }
-        
-        error_log("Peace Protocol: About to call discovery function for: {$url}");
-        
-        // Use our existing server-side discovery function
-        $metadata = peaceprotocol_discover_indieauth_metadata($url);
-        
-        if ($metadata) {
-            error_log("Peace Protocol: IndieAuth discovery successful for {$url}: " . json_encode($metadata));
-            wp_send_json_success($metadata);
-        } else {
-            error_log("Peace Protocol: IndieAuth discovery failed for {$url}");
-            wp_send_json_error('Failed to discover IndieAuth metadata');
-        }
-    } catch (Exception $e) {
-        error_log("Peace Protocol: Exception in IndieAuth discovery handler: " . $e->getMessage());
-        error_log("Peace Protocol: Exception trace: " . $e->getTraceAsString());
-        wp_send_json_error('Internal server error: ' . $e->getMessage());
-    } catch (Error $e) {
-        error_log("Peace Protocol: Fatal error in IndieAuth discovery handler: " . $e->getMessage());
-        error_log("Peace Protocol: Error trace: " . $e->getTraceAsString());
-        wp_send_json_error('Internal server error: ' . $e->getMessage());
+    if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'peaceprotocol_indieauth')) {
+        wp_send_json_error('Invalid nonce');
+        return;
     }
+
+    if (!isset($_POST['url'])) {
+        wp_send_json_error('No URL provided');
+        return;
+    }
+
+    $url = peaceprotocol_normalize_profile_url(wp_unslash($_POST['url']));
+    if (!$url || !peaceprotocol_is_safe_remote_url($url)) {
+        wp_send_json_error('Invalid URL format');
+        return;
+    }
+
+    $metadata = peaceprotocol_discover_indieauth_metadata($url);
+    if ($metadata) {
+        wp_send_json_success($metadata);
+    }
+
+    wp_send_json_error('Failed to discover IndieAuth metadata');
 }
 
 // Register the IndieAuth discovery AJAX handler after the function is defined
@@ -3344,42 +2890,35 @@ add_action('wp_ajax_nopriv_peaceprotocol_discover_indieauth', 'peaceprotocol_dis
 
 // AJAX handler for refreshing IndieAuth tokens
 function peaceprotocol_refresh_indieauth_token_handler() {
-    // Verify nonce for security
-            if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'peaceprotocol_indieauth')) {
+    if (!is_user_logged_in()) {
+        wp_send_json_error('Unauthorized', 403);
+        return;
+    }
+    if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'peaceprotocol_indieauth') && !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'wp_rest')) {
         wp_send_json_error('Invalid nonce');
         return;
     }
-    
+
     $user_id = intval($_POST['user_id'] ?? 0);
-    
-    if (!$user_id) {
-        wp_send_json_error('Invalid user ID');
+    if (!$user_id || ($user_id !== get_current_user_id() && !current_user_can('manage_options'))) {
+        wp_send_json_error('Unauthorized', 403);
         return;
     }
-    
-    // Check if user exists and has IndieAuth data
+
     $user = get_user_by('ID', $user_id);
     if (!$user) {
         wp_send_json_error('User not found');
         return;
     }
-    
-    $auth_method = get_user_meta($user_id, 'peaceprotocol_auth_method', true);
-    if ($auth_method !== 'indieauth') {
-        wp_send_json_error('User not authenticated via IndieAuth');
-        return;
-    }
-    
-    // Attempt to refresh the token
-            $result = peaceprotocol_refresh_indieauth_token($user_id);
-    
+
+    $result = peaceprotocol_refresh_indieauth_token($user_id);
+
     if ($result) {
-        wp_send_json_success([
+        wp_send_json_success(array(
             'message' => 'Token refreshed successfully',
-            'access_token' => $result['access_token'] ?? null,
             'expires_in' => $result['expires_in'] ?? null,
-            'scope' => $result['scope'] ?? null
-        ]);
+            'scope' => $result['scope'] ?? null,
+        ));
     } else {
         wp_send_json_error('Failed to refresh token');
     }
@@ -3410,6 +2949,7 @@ register_activation_hook(__FILE__, function() {
 
 // Handle IndieAuth callback and token exchange endpoints
 add_action('parse_request', function($wp) {
+    return;
     // Check if this is our IndieAuth callback endpoint
     if (isset($wp->request) && $wp->request === 'peace-indieauth-callback') {
         

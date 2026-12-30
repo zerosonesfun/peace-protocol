@@ -21,6 +21,7 @@ delete_option('peaceprotocol_token');
 delete_option('peaceprotocol_indieauth_requests');
 delete_option('peaceprotocol_indieauth_codes');
 delete_option('peaceprotocol_indieauth_access_tokens');
+delete_transient('peaceprotocol_login');
 
 // Clean up old options (with old prefixes) that might still exist
 delete_option('peace_tokens');

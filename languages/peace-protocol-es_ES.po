@@ -1,8 +1,6 @@
-# Copyright (C) 2025 Billy Wilcosky
-# This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Peace Protocol 1.2.4\n"
+"Project-Id-Version: Peace Protocol 1.3.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/peace-protocol\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -11,13 +9,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "POT-Creation-Date: 2025-06-25T15:34:01+00:00\n"
 "PO-Revision-Date: 2025-06-25T15:34:01+00:00\n"
+"Language: es\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: peace-protocol\n"
-"Language: es\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #. Plugin Name of the plugin
-#: peace-protocol.php includes/admin-pages.php:6 includes/admin-pages.php:7
+#: peace-protocol.php
+#: includes/admin-pages.php:10
+#: includes/admin-pages.php:11
 msgid "Peace Protocol"
 msgstr "Protocolo de Paz"
 
@@ -28,9 +28,7 @@ msgstr "https://wilcosky.com/peace-protocol"
 
 #. Description of the plugin
 #: peace-protocol.php
-msgid ""
-"A decentralized way for WordPress admins to share peace, respect, and follow "
-"each other with cryptographic handshakes."
+msgid "A decentralized way for WordPress admins to share peace, respect, and follow each other with cryptographic handshakes."
 msgstr "Una forma descentralizada para que los administradores de WordPress compartan paz, respeto y se sigan mutuamente con apretones de mano criptográficos."
 
 #. Author of the plugin
@@ -43,100 +41,95 @@ msgstr "Billy Wilcosky"
 msgid "https://wilcosky.com"
 msgstr "https://wilcosky.com"
 
-#: includes/admin-pages.php:80
+#: includes/admin-pages.php:57
 msgid "Settings saved."
 msgstr "Configuración guardada."
 
-#: includes/admin-pages.php:90
+#: includes/admin-pages.php:68
 msgid "Peace Protocol Settings"
 msgstr "Ajustes de Protocolo de Paz"
 
-#: includes/admin-pages.php:92
-msgid ""
-"Tokens are used to authenticate your site when sending peace. Keep them "
-"secret. You can generate multiple tokens for rotation. Feeds are sites you "
-"have interacted with."
-msgstr "Los tokens se utilizan para autenticar tu sitio al enviar paz. Mantenlos en secreto. Puedes generar varios tokens para rotación. Los feeds son sitios con los que has interactuado."
-
-#: includes/admin-pages.php:94
+#: includes/admin-pages.php:72
+#: includes/admin-pages.php:120
 msgid "Your Tokens"
 msgstr "Tus tokens"
 
-#: includes/admin-pages.php:98
+#: includes/admin-pages.php:76
 msgid "Generate New Token"
 msgstr "Generar nuevo token"
 
-#: includes/admin-pages.php:106
-msgid ""
-"Hide the automatically inserted peace hand button (use shortcode instead)"
+#: includes/admin-pages.php:92
+msgid "Hide the automatically inserted peace hand button (use shortcode instead)"
 msgstr "Ocultar el botón de mano de paz insertado automáticamente (usa el shortcode en su lugar)"
 
-#: includes/admin-pages.php:109
+#: includes/admin-pages.php:116
 msgid "Save Settings"
 msgstr "Guardar ajustes"
 
-#: includes/admin-pages.php:113
-msgid "Your Site Identities (in this browser)"
-msgstr "Tus identidades de sitio (en este navegador)"
-
-#: includes/admin-pages.php:159
+#: includes/admin-pages.php:287
 msgid "Subscribed Peace Feeds"
 msgstr "Feeds de paz suscritos"
 
-#: includes/admin-pages.php:160
-msgid "These are sites you sent peace to."
-msgstr "Estos son los sitios a los que enviaste paz."
-
-#: includes/admin-pages.php:226
+#: includes/admin-pages.php:292
 msgid "Unsubscribe from Feed?"
 msgstr "¿Darse de baja del feed?"
 
-#: includes/admin-pages.php:243
+#: includes/admin-pages.php:309
 msgid "Could not fetch feed."
 msgstr "No se pudo obtener el feed."
 
-#: includes/admin-pages.php:248
+#: includes/admin-pages.php:314
 msgid "No items found in feed."
 msgstr "No se encontraron elementos en el feed."
 
-#: includes/admin-pages.php:265
+#: includes/admin-pages.php:331
 msgid "Unsubscribe"
 msgstr "Darse de baja"
 
-#: includes/admin-pages.php:270
+#: includes/admin-pages.php:336
 msgid "No peace feeds subscribed yet."
 msgstr "Aún no hay feeds de paz suscritos."
 
-#: includes/admin-pages.php:343
+#: includes/admin-pages.php:348
 msgid "Unsubscribed from feed:"
 msgstr "Dado de baja del feed:"
 
-#: includes/frontend-button.php:17 includes/shortcodes.php:201
+#: includes/enqueue-assets.php:31
+#: includes/shortcodes.php:57
 msgid "Do you want to give peace to this site?"
 msgstr "¿Quieres dar paz a este sitio?"
 
-#: includes/frontend-button.php:18
+#: includes/enqueue-assets.php:34
+msgid "You signed in with your site successfully. Before you go off and explore you may leave a message for the owner of this site. As a way to let them know you were here."
+msgstr "Has iniciado sesión con tu sitio correctamente. Antes de seguir explorando, puedes dejar un mensaje para el propietario de este sitio, para que sepa que estuviste aquí."
+
+#: includes/enqueue-assets.php:32
 msgid "Yes"
 msgstr "Sí"
 
-#: includes/frontend-button.php:19 includes/frontend-button.php:22
-#: includes/shortcodes.php:207
+#: includes/enqueue-assets.php:33
+#: includes/enqueue-assets.php:36
+#: includes/shortcodes.php:63
+#: includes/user-banning.php:49
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: includes/frontend-button.php:20
+#: includes/enqueue-assets.php:34
 msgid "Optional note (max 50 characters):"
 msgstr "Nota opcional (máx. 50 caracteres):"
 
-#: includes/frontend-button.php:21 includes/shortcodes.php:206
+#: includes/enqueue-assets.php:35
+#: includes/shortcodes.php:62
 msgid "Send Peace"
 msgstr "Enviar paz"
 
-#: includes/register-cpt.php:6 includes/register-cpt.php:8
+#: includes/register-cpt.php:6
+#: includes/register-cpt.php:8
 msgid "Peace Logs"
 msgstr "Registros de paz"
 
-#: includes/register-cpt.php:7 includes/register-cpt.php:9
+#: includes/register-cpt.php:7
+#: includes/register-cpt.php:9
 msgid "Peace Log"
 msgstr "Registro de paz"
 
@@ -180,75 +173,386 @@ msgstr "No se encontraron registros de paz en la papelera."
 msgid "Message"
 msgstr "Mensaje"
 
-#: includes/shortcodes.php:196
+#: includes/shortcodes.php:50
 msgid "Give Peace ✌️"
 msgstr "Dar paz ✌️"
 
-#: includes/shortcodes.php:200
+#: includes/shortcodes.php:56
 msgid "Give Peace?"
 msgstr "¿Dar paz?"
 
-#: includes/shortcodes.php:202
+#: includes/shortcodes.php:58
 msgid "Optional note (max 50 characters)"
 msgstr "Nota opcional (máx. 50 caracteres)"
 
-#: includes/shortcodes.php:211
-msgid "Log in as another site"
-msgstr "Iniciar sesión como otro sitio"
-
-#: includes/shortcodes.php:218
+#: includes/shortcodes.php:77
 msgid "Peace Sent!"
 msgstr "¡Paz enviada!"
 
-#: includes/shortcodes.php:219 includes/shortcodes.php:432
+#: includes/shortcodes.php:78
+#: includes/shortcodes.php:407
 msgid "Peace sent successfully!"
 msgstr "¡Paz enviada con éxito!"
 
-#: includes/shortcodes.php:227
+#: includes/shortcodes.php:212
 msgid "Log in as your site"
 msgstr "Iniciar sesión como tu sitio"
 
-#: includes/shortcodes.php:228
-msgid "To send peace, enter your domain (e.g. https://yoursite.com):"
-msgstr "Para enviar paz, introduce tu dominio (ej. https://tusitio.com):"
-
-#: includes/shortcodes.php:237
-msgid "Send peace as this site"
-msgstr "Enviar paz como este sitio"
-
-#: includes/shortcodes.php:244
+#: includes/shortcodes.php:250
 msgid "Start Peace Protocol"
 msgstr "Iniciar Protocolo de Paz"
 
-#: includes/shortcodes.php:245
+#: includes/shortcodes.php:251
 msgid "Click the following link to start the peace protocol:"
 msgstr "Haz clic en el siguiente enlace para iniciar el protocolo de paz:"
 
-#: includes/shortcodes.php:248
+#: includes/shortcodes.php:254
 msgid "Continue to Site"
 msgstr "Continuar al sitio"
 
-#: includes/shortcodes.php:252
-msgid ""
-"This will open your site in a new tab to complete the authentication process."
+#: includes/shortcodes.php:258
+msgid "This will open your site in a new tab to complete the authentication process."
 msgstr "Esto abrirá tu sitio en una nueva pestaña para completar el proceso de autenticación."
 
-#: includes/shortcodes.php:334
-msgid "Note must be 50 characters or less."
-msgstr "La nota debe tener 50 caracteres o menos."
+#: includes/admin-pages.php:70
+msgid "Tokens are used to authenticate your site with other WordPress sites. Keep them secret. You can generate multiple tokens for rotation. Having a few tokens is best for security reasons."
+msgstr ""
 
-#: includes/shortcodes.php:339
-msgid ""
-"No valid Peace Protocol identity found in this browser. Please visit your "
-"site's admin to generate a token."
-msgstr "No se encontró una identidad válida de Protocolo de Paz en este navegador. Por favor, visita el administrador de tu sitio para generar un token."
+#: includes/admin-pages.php:86
+msgid "Auto-inserted Button"
+msgstr ""
 
-#: includes/shortcodes.php:457
-msgid "Failed to send peace. Please try again."
-msgstr "No se pudo enviar la paz. Por favor, inténtalo de nuevo."
+#: includes/admin-pages.php:99
+msgid "Button Position"
+msgstr ""
 
-#: includes/shortcodes.php:576
-msgid ""
-"No valid Peace Protocol identity found for this site. Please visit your "
-"site's admin to generate a token."
+#: includes/admin-pages.php:104
+msgid "Top Right (default)"
+msgstr ""
+
+#: includes/admin-pages.php:105
+msgid "Top Left"
+msgstr ""
+
+#: includes/admin-pages.php:106
+msgid "Bottom Left"
+msgstr ""
+
+#: includes/admin-pages.php:107
+msgid "Bottom Right"
+msgstr ""
+
+#: includes/admin-pages.php:110
+msgid "Choose where the auto-inserted peace hand button appears on your site. This setting only applies when the auto-inserted button is visible."
+msgstr ""
+
+#: includes/admin-pages.php:288
+msgid "These feeds were added after a Peace Protocol login."
+msgstr "Estos feeds se añadieron después de un inicio de sesión con Peace Protocol."
+
+#: includes/auth.php:144
+msgid "Authentication failed"
+msgstr "La autenticación falló"
+
+#. translators: %s: federated site hostname
+#: includes/auth.php:217
+#, php-format
+msgid "Federated User from %s"
+msgstr "Usuario federado de %s"
+
+#: includes/auth.php:390
+#: includes/auth.php:513
+msgid "Invalid site URL."
+msgstr "URL del sitio no válida."
+
+#: includes/auth.php:395
+msgid "Could not discover IndieAuth endpoints."
+msgstr "No se pudieron descubrir los extremos de IndieAuth."
+
+#: includes/auth.php:398
+msgid "IndieAuth endpoints are not allowed."
+msgstr "Los extremos de IndieAuth no están permitidos."
+
+#: includes/auth.php:459
+#: includes/auth.php:466
+#: includes/auth.php:539
+#: includes/auth.php:546
+msgid "Invalid or expired login state."
+msgstr "El estado de inicio de sesión no es válido o ha caducado."
+
+#: includes/auth.php:470
+msgid "Authorization server mismatch."
+msgstr "El servidor de autorización no coincide."
+
+#: includes/auth.php:484
+#: includes/auth.php:489
+msgid "Could not verify IndieAuth login."
+msgstr "No se pudo verificar el inicio de sesión de IndieAuth."
+
+#: includes/auth.php:493
+msgid "IndieAuth profile does not match the requested site."
+msgstr "El perfil de IndieAuth no coincide con el sitio solicitado."
+
+#: includes/auth.php:504
+#: includes/auth.php:596
+msgid "Could not create a federated account."
+msgstr "No se pudo crear una cuenta federada."
+
+#: includes/auth.php:549
+msgid "Federated site mismatch."
+msgstr "El sitio federado no coincide."
+
+#: includes/auth.php:572
+#: includes/auth.php:583
+msgid "Could not verify Peace Protocol login."
+msgstr "No se pudo verificar el inicio de sesión de Peace Protocol."
+
+#: includes/auth.php:669
+msgid "Invalid return site."
+msgstr "Sitio de retorno no válido."
+
+#: includes/auth.php:679
+#: includes/auth.php:680
+msgid "Peace Protocol login"
+msgstr "Inicio de sesión de Peace Protocol"
+
+#: includes/auth.php:681
+msgid "Log in as an administrator to authorize this site."
+msgstr "Inicia sesión como administrador para autorizar este sitio."
+
+#: includes/auth.php:682
+#: includes/auth.php:736
+msgid "Log in as Admin"
+msgstr "Iniciar sesión como administrador"
+
+#: includes/auth.php:689
+#: includes/auth.php:744
+#: includes/auth.php:956
+#: includes/auth.php:966
+msgid "Security check failed."
+msgstr "La comprobación de seguridad falló."
+
+#: includes/auth.php:714
+#: includes/auth.php:715
+msgid "Authorize Peace Protocol"
+msgstr "Autorizar Peace Protocol"
+
+#. translators: %s: return site URL
+#: includes/auth.php:718
+#, php-format
+msgid "Allow %s to sign in as this site?"
+msgstr "¿Permitir que %s inicie sesión como este sitio?"
+
+#: includes/auth.php:723
+#: includes/auth.php:822
+msgid "Approve"
+msgstr "Aprobar"
+
+#: includes/auth.php:724
+#: includes/auth.php:823
+msgid "Deny"
+msgstr "Denegar"
+
+#: includes/auth.php:733
+#: includes/auth.php:734
+msgid "IndieAuth login"
+msgstr "Inicio de sesión de IndieAuth"
+
+#: includes/auth.php:735
+msgid "Log in as an administrator to authorize this application."
+msgstr "Inicia sesión como administrador para autorizar esta aplicación."
+
+msgid "Log in as an author to authorize this application."
+msgstr "Inicia sesión como autor para autorizar esta aplicación."
+
+msgid "Log in"
+msgstr "Iniciar sesión"
+
+msgid "Only authors can authorize IndieAuth login."
+msgstr "Solo los autores pueden autorizar el inicio de sesión con IndieAuth."
+
+msgid "This account cannot authorize that profile URL."
+msgstr "Esta cuenta no puede autorizar esa URL de perfil."
+
+#: includes/auth.php:749
+msgid "Invalid or expired authorization request."
+msgstr "La solicitud de autorización no es válida o ha caducado."
+
+#: includes/auth.php:795
+msgid "Invalid authorization request."
+msgstr "Solicitud de autorización no válida."
+
+#: includes/auth.php:798
+msgid "Profile URL does not match this site."
+msgstr "La URL del perfil no coincide con este sitio."
+
+#: includes/auth.php:801
+msgid "Redirect URI is not allowed for this client."
+msgstr "La URI de redirección no está permitida para este cliente."
+
+#: includes/auth.php:814
+#: includes/auth.php:815
+msgid "IndieAuth authorization"
+msgstr "Autorización de IndieAuth"
+
+#: includes/auth.php:816
+msgid "An application is requesting authorization to sign in as this site."
+msgstr "Una aplicación solicita autorización para iniciar sesión como este sitio."
+
+msgid "An application is requesting authorization to sign in as %s."
+msgstr "Una aplicación solicita autorización para iniciar sesión como %s."
+
+#: includes/auth.php:817
+msgid "Client ID:"
+msgstr "ID de cliente:"
+
+#: includes/auth.php:818
+msgid "Redirect URI:"
+msgstr "URI de redirección:"
+
+#: includes/auth.php:934
+msgid "IndieAuth authorization was denied."
+msgstr "Se denegó la autorización de IndieAuth."
+
+#: includes/enqueue-assets.php:82
+msgid "Are you sure you want to delete this token?"
+msgstr ""
+
+#: includes/enqueue-assets.php:83
+msgid "Are you sure you want to unsubscribe from this feed?"
+msgstr ""
+
+#: includes/enqueue-assets.php:161
+#: includes/user-banning.php:39
+#: includes/user-banning.php:48
+msgid "Ban User"
+msgstr ""
+
+#: includes/enqueue-assets.php:162
+msgid "Unban User"
+msgstr ""
+
+#: includes/enqueue-assets.php:163
+msgid "Ban user:"
+msgstr ""
+
+#: includes/enqueue-assets.php:164
+msgid "Unban user:"
+msgstr ""
+
+#: includes/federated-users.php:8
+msgid "Federated Peer"
+msgstr "Par federado"
+
+#: includes/federated-users.php:85
+msgid "Access denied. Federated users cannot access the admin area."
+msgstr "Acceso denegado. Los usuarios federados no pueden acceder al área de administración."
+
+#. translators: %s is the display name of the currently logged-in user.
+#: includes/federated-users.php:178
+#, php-format
+msgid "Logged in as %s"
+msgstr "Sesión iniciada como %s"
+
+#: includes/shortcodes.php:90
+msgid "Choose Login Method"
+msgstr "Elegir método de inicio de sesión"
+
+#: includes/shortcodes.php:91
+msgid "How would you like to authenticate?"
+msgstr "¿Cómo te gustaría autenticarte?"
+
+#: includes/shortcodes.php:94
+msgid "Login with Peace Protocol"
+msgstr "Iniciar sesión con Peace Protocol"
+
+#: includes/shortcodes.php:97
+msgid "Login with IndieAuth"
+msgstr "Iniciar sesión con IndieAuth"
+
+msgid "Log in with your website or profile URL if your site/profile has IndieAuth."
+msgstr "Inicia sesión con la URL de tu sitio o perfil si tu sitio o perfil tiene IndieAuth."
+
+msgid "Have a WordPress site with the Peace Protocol plugin? Use this option as another way to log in as your site plus auto subscribe to this site's RSS feed."
+msgstr "¿Tienes un sitio WordPress con el plugin Peace Protocol? Usa esta opción para iniciar sesión como tu sitio y suscribirte automáticamente al feed RSS de este sitio."
+
+#: includes/shortcodes.php:100
+msgid "What's this?"
+msgstr "¿Qué es esto?"
+
+#: includes/shortcodes.php:213
+msgid "Enter your domain (e.g. https://yoursite.com):"
+msgstr "Introduce tu dominio (p. ej. https://tusitio.com):"
+
+msgid "Enter your website or profile URL (e.g. https://yoursite.com or https://yoursite.com/author/you):"
+msgstr "Introduce la URL de tu sitio o perfil (p. ej. https://tusitio.com o https://tusitio.com/author/tu):"
+
+#: includes/shortcodes.php:231
+msgid "What is Peace Protocol?"
+msgstr "¿Qué es Peace Protocol?"
+
+#: includes/shortcodes.php:232
+msgid "Peace Protocol is a decentralized authentication system that allows WordPress administrators to securely authenticate across different websites without sharing passwords or personal information."
+msgstr ""
+
+#: includes/shortcodes.php:233
+msgid "It works by using cryptographic tokens and secure handshakes between sites, ensuring that only authorized administrators can access federated features."
+msgstr ""
+
+#: includes/shortcodes.php:234
+msgid "This plugin supports both the original Peace Protocol method and the IndieAuth standard for maximum compatibility."
+msgstr ""
+
+msgid "IndieAuth lets you log in with a website or author profile URL that supports IndieAuth. Peace Protocol lets a WordPress site with this plugin log in as that site and subscribe to this site's RSS feed."
+msgstr "IndieAuth te permite iniciar sesión con la URL de un sitio o perfil de autor que admita IndieAuth. Peace Protocol permite que un sitio WordPress con este plugin inicie sesión como ese sitio y se suscriba al feed RSS de este sitio."
+
+#: includes/shortcodes.php:237
+msgid "Learn more on GitHub"
+msgstr ""
+
+#: includes/user-banning.php:23
+msgid "Unban"
+msgstr ""
+
+#: includes/user-banning.php:25
+msgid "Ban"
+msgstr ""
+
+#: includes/user-banning.php:45
+msgid "Reason for ban:"
+msgstr ""
+
+#: includes/user-banning.php:46
+msgid "Please provide a reason for banning this user..."
+msgstr ""
+
+#: includes/user-banning.php:306
+#: includes/user-banning.php:335
+msgid "Peace Protocol Ban Status"
+msgstr ""
+
+#: includes/user-banning.php:309
+#: includes/user-banning.php:338
+#: includes/user-banning.php:355
+msgid "Ban Status"
+msgstr ""
+
+#: includes/user-banning.php:312
+#: includes/user-banning.php:341
+#: includes/user-banning.php:363
+msgid "BANNED"
+msgstr ""
+
+#: includes/user-banning.php:314
+#: includes/user-banning.php:343
+msgid "Reason:"
+msgstr ""
+
+#: includes/user-banning.php:317
+#: includes/user-banning.php:346
+msgid "Not banned"
+msgstr ""
+
+#: includes/user-banning.php:365
+msgid "Active"
 msgstr ""
